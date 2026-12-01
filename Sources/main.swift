@@ -3680,7 +3680,7 @@ final class LockFace: NSView, NSTextFieldDelegate {
 
     /// UNLOCK down the screen's middle, with room round it for the click (Cinematic: the word and the box)
     private var unlockPlace: NSRect {
-        if cinematic { return acrossPlace.union(fieldPlace).insetBy(dx: -16, dy: -16) }
+        if cinematic { return acrossPlace.insetBy(dx: -16, dy: -16) }
         let height = CGFloat(letters.count) * letterStep
         return NSRect(x: bounds.midX - 40, y: bounds.midY - height / 2 - 16, width: 80, height: height + 32)
     }
@@ -3688,12 +3688,12 @@ final class LockFace: NSView, NSTextFieldDelegate {
     /// the password's box, in the screen's middle where UNLOCK was
     private var fieldPlace: NSRect {
         if cinematic {
-            return NSRect(x: acrossPlace.maxX + acrossGap + shake, y: bounds.midY - 30, width: acrossBox, height: 60)
+            return NSRect(x: (bounds.midX - acrossBox / 2).rounded() + shake, y: bounds.midY - 30, width: acrossBox, height: 60)
         }
         return NSRect(x: bounds.midX - 220 + shake, y: bounds.midY - 34, width: 440, height: 68)
     }
 
-    // ── Cinematic: UNLOCK across, then the box, the two together in the screen's middle ──
+    // ── Cinematic: the box in the screen's middle, UNLOCK across on its left (the box there only once UNLOCK is clicked) ──
     private let acrossBox: CGFloat = 360, acrossGap: CGFloat = 36
     private var acrossWord: NSAttributedString {
         NSAttributedString(string: String(letters), attributes: [.font: letterFont, .kern: 9])
@@ -3701,7 +3701,7 @@ final class LockFace: NSView, NSTextFieldDelegate {
     private var acrossPlace: NSRect {
         let size = acrossWord.size()
         let width = size.width - 9   // no space after the last letter
-        let left = bounds.midX - (width + acrossGap + acrossBox) / 2
+        let left = (bounds.midX - acrossBox / 2).rounded() - acrossGap - width
         return NSRect(x: left.rounded(), y: (bounds.midY - size.height / 2).rounded(), width: width, height: size.height)
     }
 
@@ -3782,7 +3782,6 @@ final class LockFace: NSView, NSTextFieldDelegate {
     /// the box as it is now: a quarter of its height to the whole of it, shaking when the password was wrong
     private var boxNow: NSRect {
         let whole = fieldPlace
-        if cinematic { return whole }   // its corners there already: only the glass and the diamonds come
         let h = whole.height * (0.25 + 0.75 * boxGrow)
         return NSRect(x: whole.minX, y: whole.midY - h / 2, width: whole.width, height: h)
     }
@@ -3900,8 +3899,6 @@ final class LockFace: NSView, NSTextFieldDelegate {
         guard main else { return }
         if cinematic {
             drawAcross()
-            // the box's corners, faint, waiting for the password
-            if field == nil { drawCorners(fieldPlace, alpha: 0.3) }
             return
         }
         if field != nil {
@@ -3918,8 +3915,7 @@ final class LockFace: NSView, NSTextFieldDelegate {
             // a + at each corner of the box, as the popups and the apps' windows; a quarter of its height to the
             // whole of it while it opens
             let box = boxNow
-            // Cinematic: the corners never go below their waiting faintness
-            drawCorners(box, alpha: 0.6 * (cinematic ? max(plusAlpha, 0.5) : plusAlpha))
+            drawCorners(box, alpha: 0.6 * plusAlpha)
             // a diamond for each letter typed, in the box's very middle (as many as fit)
             let count = min((field.typed as NSString).length, Int((box.width - 40) / dotStep) + 1)
             let first = box.midX - CGFloat(max(count, 1) - 1) * dotStep / 2
