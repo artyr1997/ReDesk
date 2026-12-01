@@ -3986,6 +3986,8 @@ final class LockScreen {
 
     private var windows: [LockWindow] = []
     private var faces: [LockFace] = []
+    /// Cinematic: the bars, each with where it goes away to
+    private var bars: [(view: NSView, away: CGFloat)] = []
     private var shownAt: Date?
     private var before: NSRunningApplication?
     private var systemLocked = false
@@ -4020,6 +4022,7 @@ final class LockScreen {
             self.windows.forEach { $0.orderOut(nil) }
             self.windows = []
             self.faces = []
+            self.bars = []
             self.show()
             self.before = before
         }
@@ -4107,6 +4110,7 @@ final class LockScreen {
                     view.wantsLayer = true
                     view.layer?.backgroundColor = NSColor.black.cgColor
                     container.addSubview(view)
+                    bars.append((view, view.frame.origin.y))
                     DispatchQueue.main.async {
                         NSAnimationContext.runAnimationGroup { context in
                             context.duration = 0.9
@@ -4164,9 +4168,36 @@ final class LockScreen {
         guard shown else { return }
         NSApp.presentationOptions = []
         let going = windows
+        let goingFaces = faces, goingBars = bars
         windows = []
         faces = []
+        bars = []
         shownAt = nil
+        if !goingBars.isEmpty {
+            // Cinematic: the password box goes, the bars roll away off the screen's edges, then the desk comes
+            // through, its words and widgets fading in where the wallpaper was
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.3
+                goingFaces.forEach { $0.animator().alphaValue = 0 }
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.75
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.25, 1)
+                goingBars.forEach { $0.view.animator().frame.origin.y = $0.away }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.9
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    going.forEach { $0.animator().alphaValue = 0 }
+                }, completionHandler: {
+                    going.forEach { $0.orderOut(nil) }
+                })
+            }
+            before?.activate()
+            before = nil
+            return
+        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.25
             going.forEach { $0.animator().alphaValue = 0 }
