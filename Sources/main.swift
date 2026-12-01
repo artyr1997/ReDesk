@@ -3693,7 +3693,7 @@ final class LockFace: NSView, NSTextFieldDelegate {
         return NSRect(x: bounds.midX - 220 + shake, y: bounds.midY - 34, width: 440, height: 68)
     }
 
-    // ── Cinematic: the box in the screen's middle, UNLOCK across halfway between it and the left edge (the box there only once UNLOCK is clicked) ──
+    // ── Cinematic: the box in the screen's middle, UNLOCK across halfway between it and the left edge (the box there only once UNLOCK is clicked, UNLOCK gone while it is) ──
     private let acrossBox: CGFloat = 360
     private var acrossWord: NSAttributedString {
         NSAttributedString(string: String(letters), attributes: [.font: letterFont, .kern: 9])
@@ -3955,10 +3955,11 @@ final class LockFace: NSView, NSTextFieldDelegate {
         path.stroke()
     }
 
-    /// Cinematic: UNLOCK across, on the box's left; brighter while the box is open
+    /// Cinematic: UNLOCK across, on the box's left; fading as the box opens, back as it closes
     private func drawAcross() {
+        guard field == nil || wordAlpha > 0 else { return }
         let word = NSMutableAttributedString(attributedString: acrossWord)
-        word.addAttribute(.foregroundColor, value: ink(field == nil ? 0.5 : 0.7), range: NSRange(location: 0, length: word.length))
+        word.addAttribute(.foregroundColor, value: ink(0.5 * (field == nil ? 1 : wordAlpha)), range: NSRange(location: 0, length: word.length))
         word.draw(at: acrossPlace.origin)
     }
 
