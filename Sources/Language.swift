@@ -104,6 +104,9 @@ private let japaneseWords: [String: String] = [
 
     // ── the lock screen ──
     "UNLOCK": "解除",
+    "Look": "見た目",
+    "Classic": "クラシック",
+    "Cinematic": "シネマ",
     "the focus: the window / the desk": "フォーカス：ウィンドウ / デスク",
     // the dashboard
     "System": "システム",

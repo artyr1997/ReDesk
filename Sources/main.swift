@@ -3598,6 +3598,21 @@ final class DeskWindow: NSWindow {
 /// The face: UNLOCK down the screen's middle, the password's field there once asked for. Over the wallpaper, in the apps' small letters.
 let lockLetters = NSFont(name: "NotoSansJP-Regular", size: 14) ?? .systemFont(ofSize: 14, weight: .light)
 
+/// How the lock screen looks: Classic (UNLOCK down the middle, the box in its place) or Cinematic (dark bars
+/// above and below, as a film's, and UNLOCK across, on the left of the password's box).
+enum LockLook: Int, CaseIterable {
+    case classic, cinematic
+    var title: String { self == .classic ? "Classic" : "Cinematic" }
+    static var current: LockLook {
+        get { LockLook(rawValue: UserDefaults.standard.integer(forKey: "lockLook")) ?? .classic }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "lockLook") }
+    }
+    /// the bars' height on a screen of this size: the picture between them as wide as a film's (2.39 : 1)
+    static func barHeight(_ size: NSSize) -> CGFloat {
+        max(size.height * 0.1, (size.height - size.width / 2.39) / 2).rounded()
+    }
+}
+
 final class LockWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -3625,6 +3640,8 @@ final class LockFace: NSView, NSTextFieldDelegate {
     var elsewhere: () -> Void = {}
     /// the screen with UNLOCK and the password (the others only show the wallpaper)
     let main: Bool
+    /// Cinematic: UNLOCK across, on the box's left, staying while the box is open
+    var cinematic = LockLook.current == .cinematic
     private(set) var field: PasswordField?
     private var trying = false
     /// the box's sideways shift while it shakes for a wrong password
@@ -3661,15 +3678,31 @@ final class LockFace: NSView, NSTextFieldDelegate {
 
     private var letters: [Character] { Array(tr("UNLOCK").filter { $0 != " " }) }
 
-    /// UNLOCK down the screen's middle, with room round it for the click
+    /// UNLOCK down the screen's middle, with room round it for the click (Cinematic: the word and the box)
     private var unlockPlace: NSRect {
+        if cinematic { return acrossPlace.union(fieldPlace).insetBy(dx: -16, dy: -16) }
         let height = CGFloat(letters.count) * letterStep
         return NSRect(x: bounds.midX - 40, y: bounds.midY - height / 2 - 16, width: 80, height: height + 32)
     }
 
     /// the password's box, in the screen's middle where UNLOCK was
     private var fieldPlace: NSRect {
-        NSRect(x: bounds.midX - 220 + shake, y: bounds.midY - 34, width: 440, height: 68)
+        if cinematic {
+            return NSRect(x: acrossPlace.maxX + acrossGap + shake, y: bounds.midY - 30, width: acrossBox, height: 60)
+        }
+        return NSRect(x: bounds.midX - 220 + shake, y: bounds.midY - 34, width: 440, height: 68)
+    }
+
+    // ── Cinematic: UNLOCK across, then the box, the two together in the screen's middle ──
+    private let acrossBox: CGFloat = 360, acrossGap: CGFloat = 36
+    private var acrossWord: NSAttributedString {
+        NSAttributedString(string: String(letters), attributes: [.font: letterFont, .kern: 9])
+    }
+    private var acrossPlace: NSRect {
+        let size = acrossWord.size()
+        let width = size.width - 9   // no space after the last letter
+        let left = bounds.midX - (width + acrossGap + acrossBox) / 2
+        return NSRect(x: left.rounded(), y: (bounds.midY - size.height / 2).rounded(), width: width, height: size.height)
     }
 
     /// the diamonds' size and the step between them
@@ -3749,6 +3782,7 @@ final class LockFace: NSView, NSTextFieldDelegate {
     /// the box as it is now: a quarter of its height to the whole of it, shaking when the password was wrong
     private var boxNow: NSRect {
         let whole = fieldPlace
+        if cinematic { return whole }   // its corners there already: only the glass and the diamonds come
         let h = whole.height * (0.25 + 0.75 * boxGrow)
         return NSRect(x: whole.minX, y: whole.midY - h / 2, width: whole.width, height: h)
     }
@@ -3864,6 +3898,12 @@ final class LockFace: NSView, NSTextFieldDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         guard main else { return }
+        if cinematic {
+            drawAcross()
+            // the box's corners, faint, waiting for the password
+            if field == nil { drawCorners(fieldPlace, alpha: 0.3) }
+            return
+        }
         if field != nil {
             if wordAlpha > 0 { drawWord(alpha: wordAlpha) }
             return
@@ -3878,17 +3918,8 @@ final class LockFace: NSView, NSTextFieldDelegate {
             // a + at each corner of the box, as the popups and the apps' windows; a quarter of its height to the
             // whole of it while it opens
             let box = boxNow
-            let path = NSBezierPath()
-            let a = PlusMarks.arm
-            for p in [NSPoint(x: box.minX, y: box.minY), NSPoint(x: box.maxX, y: box.minY),
-                      NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)] {
-                let x = p.x.rounded() + 0.25, y = p.y.rounded() - 0.25
-                path.move(to: NSPoint(x: x - a, y: y)); path.line(to: NSPoint(x: x + a, y: y))
-                path.move(to: NSPoint(x: x, y: y - a)); path.line(to: NSPoint(x: x, y: y + a))
-            }
-            path.lineWidth = PlusMarks.line
-            ink(0.6 * plusAlpha).setStroke()
-            path.stroke()
+            // Cinematic: the corners never go below their waiting faintness
+            drawCorners(box, alpha: 0.6 * (cinematic ? max(plusAlpha, 0.5) : plusAlpha))
             // a diamond for each letter typed, in the box's very middle (as many as fit)
             let count = min((field.typed as NSString).length, Int((box.width - 40) / dotStep) + 1)
             let first = box.midX - CGFloat(max(count, 1) - 1) * dotStep / 2
@@ -3910,6 +3941,28 @@ final class LockFace: NSView, NSTextFieldDelegate {
                 diamond.fill()
             }
         }
+    }
+
+    /// a + at each corner of the box
+    private func drawCorners(_ box: NSRect, alpha: CGFloat) {
+        let path = NSBezierPath()
+        let a = PlusMarks.arm
+        for p in [NSPoint(x: box.minX, y: box.minY), NSPoint(x: box.maxX, y: box.minY),
+                  NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)] {
+            let x = p.x.rounded() + 0.25, y = p.y.rounded() - 0.25
+            path.move(to: NSPoint(x: x - a, y: y)); path.line(to: NSPoint(x: x + a, y: y))
+            path.move(to: NSPoint(x: x, y: y - a)); path.line(to: NSPoint(x: x, y: y + a))
+        }
+        path.lineWidth = PlusMarks.line
+        ink(alpha).setStroke()
+        path.stroke()
+    }
+
+    /// Cinematic: UNLOCK across, on the box's left; brighter while the box is open
+    private func drawAcross() {
+        let word = NSMutableAttributedString(attributedString: acrossWord)
+        word.addAttribute(.foregroundColor, value: ink(field == nil ? 0.5 : 0.7), range: NSRange(location: 0, length: word.length))
+        word.draw(at: acrossPlace.origin)
     }
 
     /// the face drawn again, and the box's marks over the glass with it (a blink, a letter typed, the box shaking)
@@ -4047,6 +4100,24 @@ final class LockScreen {
             veil.wantsLayer = true
             veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
             container.addSubview(veil)
+
+            // Cinematic: a dark bar above and below, as a film's, sliding in
+            if LockLook.current == .cinematic {
+                let bar = LockLook.barHeight(bounds.size)
+                for top in [false, true] {
+                    let view = NSView(frame: NSRect(x: 0, y: top ? bounds.maxY : -bar, width: bounds.width, height: bar))
+                    view.wantsLayer = true
+                    view.layer?.backgroundColor = NSColor.black.cgColor
+                    container.addSubview(view)
+                    DispatchQueue.main.async {
+                        NSAnimationContext.runAnimationGroup { context in
+                            context.duration = 0.9
+                            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                            view.animator().frame.origin.y = top ? bounds.maxY - bar : 0
+                        }
+                    }
+                }
+            }
 
             let face = LockFace(frame: bounds, main: screen == mainScreen)
             face.tryPassword = { [weak self] password, answer in self?.tryPassword(password, answer: answer) }
@@ -4710,6 +4781,7 @@ final class SettingsPopup: Popup {
 
         var screen: [NSView] = [
             buttonRow("Lock screen", "Lock", note: "⌘L") { [weak self] in self?.close(); LockScreen.shared.show() },
+            choiceRow("Look", LockLook.allCases.map(\.title), LockLook.current.rawValue, indent: 18) { LockLook.current = LockLook(rawValue: $0) ?? .classic },
             buttonRow("Guide", "Open", note: DeskKey.guide.shortcut.text) { [weak self] in self?.close(); GuidePopup.shared.show() },
             toggleRow("Guide at start", GuidePopup.atStart, indent: 18) { GuidePopup.atStart = $0 },
         ]
@@ -5281,7 +5353,17 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-lock"), at + 1 < Comm
     let container = NSView(frame: frame)
     container.wantsLayer = true
     container.layer?.backgroundColor = NSColor(calibratedRed: 0.32, green: 0.3, blue: 0.27, alpha: 1).cgColor
+    if CommandLine.arguments.contains("--cinematic") {
+        let bar = LockLook.barHeight(frame.size)
+        for y in [0, frame.height - bar] {
+            let view = NSView(frame: NSRect(x: 0, y: y, width: frame.width, height: bar))
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor.black.cgColor
+            container.addSubview(view)
+        }
+    }
     let face = LockFace(frame: frame, main: true)
+    face.cinematic = CommandLine.arguments.contains("--cinematic")
     container.addSubview(face)
     window.contentView = container
     window.orderFrontRegardless()
