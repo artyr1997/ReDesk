@@ -3986,8 +3986,6 @@ final class LockScreen {
 
     private var windows: [LockWindow] = []
     private var faces: [LockFace] = []
-    /// Cinematic: the bars, each with where it goes away to
-    private var bars: [(view: NSView, away: CGFloat)] = []
     private var shownAt: Date?
     private var before: NSRunningApplication?
     private var systemLocked = false
@@ -4022,7 +4020,6 @@ final class LockScreen {
             self.windows.forEach { $0.orderOut(nil) }
             self.windows = []
             self.faces = []
-            self.bars = []
             self.show()
             self.before = before
         }
@@ -4102,19 +4099,14 @@ final class LockScreen {
             veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
             container.addSubview(veil)
 
-            // Cinematic: a dark bar above and below, as a film's, sliding in
+            // Cinematic: a dark bar above and below, as a film's
             if LockLook.current == .cinematic {
                 let bar = LockLook.barHeight(bounds.size)
                 for top in [false, true] {
-                    // in its place; Core Animation slides it in from beyond the edge (on the GPU: smooth whatever
-                    // the main thread is doing)
                     let view = NSView(frame: NSRect(x: 0, y: top ? bounds.maxY - bar : 0, width: bounds.width, height: bar))
                     view.wantsLayer = true
                     view.layer?.backgroundColor = NSColor.black.cgColor
                     container.addSubview(view)
-                    let away = top ? bar : -bar
-                    bars.append((view, away))
-                    Self.slide(view, from: away, to: 0, duration: 0.9, delay: 0, timing: CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1))
                 }
             }
 
@@ -4161,69 +4153,13 @@ final class LockScreen {
         }
     }
 
-    /// A bar moved up or down by its layer's transform (Core Animation's own, on the GPU), held where it ends.
-    static func slide(_ view: NSView, from: CGFloat, to: CGFloat, duration: Double, delay: Double, timing: CAMediaTimingFunction) {
-        guard let layer = view.layer else { return }
-        let move = CABasicAnimation(keyPath: "transform.translation.y")
-        move.fromValue = from
-        move.toValue = to
-        move.duration = duration
-        move.beginTime = CACurrentMediaTime() + delay
-        move.timingFunction = timing
-        move.fillMode = .both
-        move.isRemovedOnCompletion = false
-        layer.add(move, forKey: "slide")
-    }
-
-    static func fade(_ layer: CALayer?, to: Float, duration: Double, delay: Double) {
-        guard let layer else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = layer.opacity
-        fade.toValue = to
-        fade.duration = duration
-        fade.beginTime = CACurrentMediaTime() + delay
-        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        fade.fillMode = .both
-        fade.isRemovedOnCompletion = false
-        layer.add(fade, forKey: "fade")
-    }
-
-    /// Cinematic's way out: the password box goes, the bars roll away off the screen's edges, then the desk comes
-    /// through, its words and widgets fading in where the wallpaper was. All of it Core Animation's, on the GPU.
-    static func playUnlock(windows: [NSWindow], faces: [NSView], bars: [(view: NSView, away: CGFloat)], done: @escaping () -> Void) {
-        // the windows see through as their pictures fade (opaque, they would go black)
-        for window in windows {
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.contentView?.wantsLayer = true
-        }
-        CATransaction.begin()
-        faces.forEach { $0.wantsLayer = true; fade($0.layer, to: 0, duration: 0.3, delay: 0) }
-        bars.forEach { slide($0.view, from: 0, to: $0.away, duration: 0.85, delay: 0.1, timing: CAMediaTimingFunction(controlPoints: 0.6, 0, 0.3, 1)) }
-        windows.forEach { fade($0.contentView?.layer, to: 0, duration: 0.9, delay: 0.6) }
-        CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) {
-            windows.forEach { $0.orderOut(nil) }
-            done()
-        }
-    }
-
     func hide() {
         guard shown else { return }
         NSApp.presentationOptions = []
         let going = windows
-        let goingFaces = faces, goingBars = bars
         windows = []
         faces = []
-        bars = []
         shownAt = nil
-        if !goingBars.isEmpty {
-            // the app from before comes back once the desk is there (sooner, its windows' redrawing jolts the way out)
-            let before = before
-            self.before = nil
-            Self.playUnlock(windows: going, faces: goingFaces, bars: goingBars) { before?.activate() }
-            return
-        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.25
             going.forEach { $0.animator().alphaValue = 0 }
@@ -5444,18 +5380,6 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-lock"), at + 1 < Comm
     if let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) {
         container.cacheDisplay(in: container.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: out)
-    }
-    // --unlock: Cinematic's way out, a picture every 0.25 s
-    if CommandLine.arguments.contains("--unlock") {
-        let bars = container.subviews.filter { $0 !== face }.map { (view: $0, away: $0.frame.origin.y == 0 ? -$0.frame.height : $0.frame.height) }
-        LockScreen.playUnlock(windows: [window], faces: [face], bars: bars) {}
-        for i in 1...6 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            if let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming]) {
-                try? NSBitmapImageRep(cgImage: shot).representation(using: .png, properties: [:])?
-                    .write(to: out.deletingPathExtension().appendingPathExtension("unlock\(i).png"))
-            }
-        }
     }
     exit(0)
 }
