@@ -4111,13 +4111,14 @@ final class LockScreen {
                     view.layer?.backgroundColor = NSColor.black.cgColor
                     container.addSubview(view)
                     bars.append((view, view.frame.origin.y))
-                    DispatchQueue.main.async {
-                        NSAnimationContext.runAnimationGroup { context in
-                            context.duration = 0.9
-                            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                            view.animator().frame.origin.y = top ? bounds.maxY - bar : 0
-                        }
+                    let from = view.frame.origin.y, to: CGFloat = top ? bounds.maxY - bar : 0
+                    let began = Date()
+                    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
+                        let t = min(1, Date().timeIntervalSince(began) / 0.9)
+                        view.setFrameOrigin(NSPoint(x: 0, y: from + (to - from) * CGFloat(1 - pow(1 - t, 3))))
+                        if t >= 1 { timer.invalidate() }
                     }
+                    RunLoop.main.add(timer, forMode: .common)
                 }
             }
 
@@ -4164,6 +4165,34 @@ final class LockScreen {
         }
     }
 
+    /// Cinematic's way out: the password box goes, the bars roll away off the screen's edges, then the desk comes
+    /// through, its words and widgets fading in where the wallpaper was. Stepped by a timer, frame by frame.
+    static func playUnlock(windows: [NSWindow], faces: [NSView], bars: [(view: NSView, away: CGFloat)], done: @escaping () -> Void) {
+        let from = bars.map(\.view.frame.origin.y)
+        let began = Date()
+        let total = 1.5
+        func ease(_ t: Double) -> CGFloat {
+            let t = min(1, max(0, t))
+            return CGFloat(t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2)
+        }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
+            let t = Date().timeIntervalSince(began)
+            faces.forEach { $0.alphaValue = 1 - ease(t / 0.3) }
+            let roll = ease((t - 0.1) / 0.8)
+            for (i, bar) in bars.enumerated() {
+                bar.view.setFrameOrigin(NSPoint(x: 0, y: from[i] + (bar.away - from[i]) * roll))
+            }
+            let fade = ease((t - 0.6) / 0.9)
+            windows.forEach { $0.alphaValue = 1 - fade }
+            if t >= total {
+                timer.invalidate()
+                windows.forEach { $0.orderOut(nil) }
+                done()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     func hide() {
         guard shown else { return }
         NSApp.presentationOptions = []
@@ -4174,26 +4203,7 @@ final class LockScreen {
         bars = []
         shownAt = nil
         if !goingBars.isEmpty {
-            // Cinematic: the password box goes, the bars roll away off the screen's edges, then the desk comes
-            // through, its words and widgets fading in where the wallpaper was
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                goingFaces.forEach { $0.animator().alphaValue = 0 }
-            }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.75
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.25, 1)
-                goingBars.forEach { $0.view.animator().frame.origin.y = $0.away }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.9
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    going.forEach { $0.animator().alphaValue = 0 }
-                }, completionHandler: {
-                    going.forEach { $0.orderOut(nil) }
-                })
-            }
+            Self.playUnlock(windows: going, faces: goingFaces, bars: goingBars) {}
             before?.activate()
             before = nil
             return
@@ -5418,6 +5428,18 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-lock"), at + 1 < Comm
     if let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) {
         container.cacheDisplay(in: container.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: out)
+    }
+    // --unlock: Cinematic's way out, a picture every 0.25 s
+    if CommandLine.arguments.contains("--unlock") {
+        let bars = container.subviews.filter { $0 !== face }.map { (view: $0, away: $0.frame.origin.y == 0 ? -$0.frame.height : frame.height) }
+        LockScreen.playUnlock(windows: [window], faces: [face], bars: bars) {}
+        for i in 1...6 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            if let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming]) {
+                try? NSBitmapImageRep(cgImage: shot).representation(using: .png, properties: [:])?
+                    .write(to: out.deletingPathExtension().appendingPathExtension("unlock\(i).png"))
+            }
+        }
     }
     exit(0)
 }
