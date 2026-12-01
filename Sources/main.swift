@@ -3693,15 +3693,16 @@ final class LockFace: NSView, NSTextFieldDelegate {
         return NSRect(x: bounds.midX - 220 + shake, y: bounds.midY - 34, width: 440, height: 68)
     }
 
-    // ── Cinematic: the box in the screen's middle, UNLOCK across on its left (the box there only once UNLOCK is clicked) ──
-    private let acrossBox: CGFloat = 360, acrossGap: CGFloat = 36
+    // ── Cinematic: the box in the screen's middle, UNLOCK across halfway between it and the left edge (the box there only once UNLOCK is clicked) ──
+    private let acrossBox: CGFloat = 360
     private var acrossWord: NSAttributedString {
         NSAttributedString(string: String(letters), attributes: [.font: letterFont, .kern: 9])
     }
     private var acrossPlace: NSRect {
         let size = acrossWord.size()
         let width = size.width - 9   // no space after the last letter
-        let left = (bounds.midX - acrossBox / 2).rounded() - acrossGap - width
+        // as far from the screen's left edge as from the box
+        let left = (((bounds.midX - acrossBox / 2).rounded() - width) / 2).rounded()
         return NSRect(x: left.rounded(), y: (bounds.midY - size.height / 2).rounded(), width: width, height: size.height)
     }
 
