@@ -4106,19 +4106,15 @@ final class LockScreen {
             if LockLook.current == .cinematic {
                 let bar = LockLook.barHeight(bounds.size)
                 for top in [false, true] {
-                    let view = NSView(frame: NSRect(x: 0, y: top ? bounds.maxY : -bar, width: bounds.width, height: bar))
+                    // in its place; Core Animation slides it in from beyond the edge (on the GPU: smooth whatever
+                    // the main thread is doing)
+                    let view = NSView(frame: NSRect(x: 0, y: top ? bounds.maxY - bar : 0, width: bounds.width, height: bar))
                     view.wantsLayer = true
                     view.layer?.backgroundColor = NSColor.black.cgColor
                     container.addSubview(view)
-                    bars.append((view, view.frame.origin.y))
-                    let from = view.frame.origin.y, to: CGFloat = top ? bounds.maxY - bar : 0
-                    let began = Date()
-                    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
-                        let t = min(1, Date().timeIntervalSince(began) / 0.9)
-                        view.setFrameOrigin(NSPoint(x: 0, y: from + (to - from) * CGFloat(1 - pow(1 - t, 3))))
-                        if t >= 1 { timer.invalidate() }
-                    }
-                    RunLoop.main.add(timer, forMode: .common)
+                    let away = top ? bar : -bar
+                    bars.append((view, away))
+                    Self.slide(view, from: away, to: 0, duration: 0.9, delay: 0, timing: CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1))
                 }
             }
 
@@ -4165,32 +4161,51 @@ final class LockScreen {
         }
     }
 
+    /// A bar moved up or down by its layer's transform (Core Animation's own, on the GPU), held where it ends.
+    static func slide(_ view: NSView, from: CGFloat, to: CGFloat, duration: Double, delay: Double, timing: CAMediaTimingFunction) {
+        guard let layer = view.layer else { return }
+        let move = CABasicAnimation(keyPath: "transform.translation.y")
+        move.fromValue = from
+        move.toValue = to
+        move.duration = duration
+        move.beginTime = CACurrentMediaTime() + delay
+        move.timingFunction = timing
+        move.fillMode = .both
+        move.isRemovedOnCompletion = false
+        layer.add(move, forKey: "slide")
+    }
+
+    static func fade(_ layer: CALayer?, to: Float, duration: Double, delay: Double) {
+        guard let layer else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.opacity
+        fade.toValue = to
+        fade.duration = duration
+        fade.beginTime = CACurrentMediaTime() + delay
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        layer.add(fade, forKey: "fade")
+    }
+
     /// Cinematic's way out: the password box goes, the bars roll away off the screen's edges, then the desk comes
-    /// through, its words and widgets fading in where the wallpaper was. Stepped by a timer, frame by frame.
+    /// through, its words and widgets fading in where the wallpaper was. All of it Core Animation's, on the GPU.
     static func playUnlock(windows: [NSWindow], faces: [NSView], bars: [(view: NSView, away: CGFloat)], done: @escaping () -> Void) {
-        let from = bars.map(\.view.frame.origin.y)
-        let began = Date()
-        let total = 1.5
-        func ease(_ t: Double) -> CGFloat {
-            let t = min(1, max(0, t))
-            return CGFloat(t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2)
+        // the windows see through as their pictures fade (opaque, they would go black)
+        for window in windows {
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.contentView?.wantsLayer = true
         }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
-            let t = Date().timeIntervalSince(began)
-            faces.forEach { $0.alphaValue = 1 - ease(t / 0.3) }
-            let roll = ease((t - 0.1) / 0.8)
-            for (i, bar) in bars.enumerated() {
-                bar.view.setFrameOrigin(NSPoint(x: 0, y: from[i] + (bar.away - from[i]) * roll))
-            }
-            let fade = ease((t - 0.6) / 0.9)
-            windows.forEach { $0.alphaValue = 1 - fade }
-            if t >= total {
-                timer.invalidate()
-                windows.forEach { $0.orderOut(nil) }
-                done()
-            }
+        CATransaction.begin()
+        faces.forEach { $0.wantsLayer = true; fade($0.layer, to: 0, duration: 0.3, delay: 0) }
+        bars.forEach { slide($0.view, from: 0, to: $0.away, duration: 0.85, delay: 0.1, timing: CAMediaTimingFunction(controlPoints: 0.6, 0, 0.3, 1)) }
+        windows.forEach { fade($0.contentView?.layer, to: 0, duration: 0.9, delay: 0.6) }
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.55) {
+            windows.forEach { $0.orderOut(nil) }
+            done()
         }
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     func hide() {
@@ -4203,9 +4218,10 @@ final class LockScreen {
         bars = []
         shownAt = nil
         if !goingBars.isEmpty {
-            Self.playUnlock(windows: going, faces: goingFaces, bars: goingBars) {}
-            before?.activate()
-            before = nil
+            // the app from before comes back once the desk is there (sooner, its windows' redrawing jolts the way out)
+            let before = before
+            self.before = nil
+            Self.playUnlock(windows: going, faces: goingFaces, bars: goingBars) { before?.activate() }
             return
         }
         NSAnimationContext.runAnimationGroup({ context in
@@ -5431,7 +5447,7 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-lock"), at + 1 < Comm
     }
     // --unlock: Cinematic's way out, a picture every 0.25 s
     if CommandLine.arguments.contains("--unlock") {
-        let bars = container.subviews.filter { $0 !== face }.map { (view: $0, away: $0.frame.origin.y == 0 ? -$0.frame.height : frame.height) }
+        let bars = container.subviews.filter { $0 !== face }.map { (view: $0, away: $0.frame.origin.y == 0 ? -$0.frame.height : $0.frame.height) }
         LockScreen.playUnlock(windows: [window], faces: [face], bars: bars) {}
         for i in 1...6 {
             RunLoop.main.run(until: Date().addingTimeInterval(0.25))
