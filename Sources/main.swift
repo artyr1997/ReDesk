@@ -30,9 +30,9 @@ struct Corner {
     /// where it stands as it comes
     let homeLeft: Bool
     let homeTop: Bool
-    /// where it stands now: left and right traded (⌃⌥← / ⌃⌥→), top and bottom (⌃⌥↑ / ⌃⌥↓), kept
-    var left: Bool { homeLeft != CornerSwap.across }
-    var top: Bool { homeTop != CornerSwap.down }
+    /// where it stands now, the words traded two at a time (CornerSwap), kept
+    var left: Bool { CornerSwap.slot(of: self) % 2 == 0 }
+    var top: Bool { CornerSwap.slot(of: self) < 2 }
 
     init(name: String, app: String, bundle: String, left: Bool, top: Bool) {
         self.name = name; self.app = app; self.bundle = bundle; homeLeft = left; homeTop = top
@@ -46,16 +46,30 @@ let corners = [
     Corner(name: "NOTE", app: "ReNote", bundle: "com.artursavytskyi.renote", left: false, top: false),
 ]
 
-/// The corner words traded about: the left ones with the right, the top ones with the bottom; kept.
+/// The corner words traded two at a time, the others staying where they are: ⌃⌥← the two on the left,
+/// ⌃⌥→ the two on the right, ⌃⌥↑ the two at the top, ⌃⌥↓ the two at the foot. Kept.
 enum CornerSwap {
     static let changed = Notification.Name("ReDeskCornerSwapChanged")
-    static var across: Bool {
-        get { UserDefaults.standard.bool(forKey: "cornersAcross") }
-        set { UserDefaults.standard.set(newValue, forKey: "cornersAcross"); NotificationCenter.default.post(name: changed, object: nil) }
+    /// the corners top left, top right, bottom left, bottom right: which word (its place in `corners`) in each
+    static var order: [Int] {
+        get {
+            let kept = (UserDefaults.standard.string(forKey: "cornerOrder") ?? "").compactMap { $0.wholeNumberValue }
+            return kept.sorted() == [0, 1, 2, 3] ? kept : [0, 1, 2, 3]
+        }
+        set {
+            UserDefaults.standard.set(newValue.map(String.init).joined(), forKey: "cornerOrder")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
     }
-    static var down: Bool {
-        get { UserDefaults.standard.bool(forKey: "cornersDown") }
-        set { UserDefaults.standard.set(newValue, forKey: "cornersDown"); NotificationCenter.default.post(name: changed, object: nil) }
+    static func slot(of corner: Corner) -> Int {
+        let home = (corner.homeTop ? 0 : 2) + (corner.homeLeft ? 0 : 1)
+        return order.firstIndex(of: home) ?? home
+    }
+    /// the words in two corners traded
+    static func trade(_ a: Int, _ b: Int) {
+        var o = order
+        o.swapAt(a, b)
+        order = o
     }
 }
 
@@ -1072,8 +1086,10 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
-        case .swapLeft, .swapRight: "corner words: left / right"
-        case .swapUp, .swapDown: "corner words: top / bottom"
+        case .swapLeft: "the two corner words on the left traded"
+        case .swapRight: "the two corner words on the right traded"
+        case .swapUp: "the two corner words at the top traded"
+        case .swapDown: "the two corner words at the foot traded"
         }
     }
 
@@ -1238,8 +1254,10 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
         case .openNote: ReDesk.open(corners[3])
-        case .swapLeft, .swapRight: CornerSwap.across.toggle()
-        case .swapUp, .swapDown: CornerSwap.down.toggle()
+        case .swapLeft: CornerSwap.trade(0, 2)
+        case .swapRight: CornerSwap.trade(1, 3)
+        case .swapUp: CornerSwap.trade(0, 1)
+        case .swapDown: CornerSwap.trade(2, 3)
         }
     }
 }
