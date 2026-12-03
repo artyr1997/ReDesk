@@ -71,6 +71,8 @@ enum CornerSwap {
     /// the chosen word one corner that way: ← / → across, ↑ / ↓ down (nothing past the screen's side)
     static func move(_ way: Way) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // the pointer over a Re app's window (and no corner word of the desk's under it): that app's own buttons
+        if hovered == nil, tellApp("buttons", way) { return }
         guard let word = corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
         let from = slot(of: word)
         let to: Int?
@@ -86,6 +88,28 @@ enum CornerSwap {
         order = o
     }
     enum Way { case left, right, up, down }
+
+    /// The app in front, a Re app, with the pointer over one of its windows: told to move its own pieces
+    /// ("<bundle> <buttons|bands> <way>", com.artursavytskyi.re.arrange). Whether it was.
+    static func tellApp(_ what: String, _ way: Way) -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier,
+              tiledApps.contains(bundle), let main = NSScreen.screens.first else { return false }
+        // the pointer in the windows' terms (from the top left of the main screen)
+        let at = NSEvent.mouseLocation
+        let point = CGPoint(x: at.x, y: main.frame.maxY - at.y)
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        // the topmost window under the pointer: the app's own
+        guard let top = list.first(where: { info in
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let b = info[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(point)
+        }), (top[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier else { return false }
+        let name: String
+        switch way { case .left: name = "left"; case .right: name = "right"; case .up: name = "up"; case .down: name = "down" }
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.artursavytskyi.re.arrange"), object: "\(bundle) \(what) \(name)", userInfo: nil, deliverImmediately: true)
+        return true
+    }
 }
 
 /// The desk's other pieces moved about by ⌃⌥⇧ and an arrow: ← / → the desktops and the wallpapers trade
@@ -115,8 +139,11 @@ enum WidgetSwap {
             } else {
                 sidesTraded.toggle()
             }
-        case .up: if !waveTop { waveTop = true }
-        case .down: if waveTop { waveTop = false }
+        case .up, .down:
+            // the pointer over a Re app's window: its title to the top or to the foot
+            if CornerSwap.tellApp("bands", way) { return }
+            if way == .up, !waveTop { waveTop = true }
+            if way == .down, waveTop { waveTop = false }
         }
     }
     enum Piece { case desktops, wallpapers }
