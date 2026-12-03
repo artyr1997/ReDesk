@@ -184,6 +184,8 @@ private let japaneseWords: [String: String] = [
     "the corner word (pointed at, or the app in front) to the next corner": "四隅の文字（指したもの、または前のアプリ）を隣の隅へ",
     "the desktops and the wallpapers: left / right": "デスクトップと壁紙：左 / 右",
     "the wave: top / foot": "波：上 / 下",
+    "in the app: the side button (pointed at) to the next corner": "アプリ内：横のボタン（指したもの）を隣の隅へ",
+    "in the app: the title at the top / at the foot": "アプリ内：タイトルを上 / 下へ",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",
     "Drawing": "絵",
     "draw": "絵を描く",

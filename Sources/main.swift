@@ -71,8 +71,6 @@ enum CornerSwap {
     /// the chosen word one corner that way: ← / → across, ↑ / ↓ down (nothing past the screen's side)
     static func move(_ way: Way) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        // the pointer over a Re app's window (and no corner word of the desk's under it): that app's own buttons
-        if hovered == nil, tellApp("buttons", way) { return }
         guard let word = corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
         let from = slot(of: word)
         let to: Int?
@@ -89,21 +87,10 @@ enum CornerSwap {
     }
     enum Way { case left, right, up, down }
 
-    /// The app in front, a Re app, with the pointer over one of its windows: told to move its own pieces
+    /// The app in front, a Re app (⌃⌥⌘ and an arrow, ⌃⌥⌘⇧ ↑ / ↓): told to move its own pieces
     /// ("<bundle> <buttons|bands> <way>", com.artursavytskyi.re.arrange). Whether it was.
     static func tellApp(_ what: String, _ way: Way) -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier,
-              tiledApps.contains(bundle), let main = NSScreen.screens.first else { return false }
-        // the pointer in the windows' terms (from the top left of the main screen)
-        let at = NSEvent.mouseLocation
-        let point = CGPoint(x: at.x, y: main.frame.maxY - at.y)
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        // the topmost window under the pointer: the app's own
-        guard let top = list.first(where: { info in
-            guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  let b = info[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
-            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(point)
-        }), (top[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier else { return false }
+        guard let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, tiledApps.contains(bundle) else { return false }
         let name: String
         switch way { case .left: name = "left"; case .right: name = "right"; case .up: name = "up"; case .down: name = "down" }
         DistributedNotificationCenter.default().postNotificationName(
@@ -140,8 +127,6 @@ enum WidgetSwap {
                 sidesTraded.toggle()
             }
         case .up, .down:
-            // the pointer over a Re app's window: its title to the top or to the foot
-            if CornerSwap.tellApp("bands", way) { return }
             if way == .up, !waveTop { waveTop = true }
             if way == .down, waveTop { waveTop = false }
         }
@@ -1133,6 +1118,7 @@ enum DeskKey: String, CaseIterable {
     case openFile, openSurf, openTerm, openNote
     case swapLeft, swapRight, swapUp, swapDown
     case pieceLeft, pieceRight, pieceUp, pieceDown
+    case appSwapLeft, appSwapRight, appSwapUp, appSwapDown, appTitleUp, appTitleDown
 
     /// its line in the popup
     var title: String {
@@ -1175,6 +1161,8 @@ enum DeskKey: String, CaseIterable {
         case .swapLeft, .swapRight, .swapUp, .swapDown: "the corner word (pointed at, or the app in front) to the next corner"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers: left / right"
         case .pieceUp, .pieceDown: "the wave: top / foot"
+        case .appSwapLeft, .appSwapRight, .appSwapUp, .appSwapDown: "in the app: the side button (pointed at) to the next corner"
+        case .appTitleUp, .appTitleDown: "in the app: the title at the top / at the foot"
         }
     }
 
@@ -1259,6 +1247,12 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskAlternate, .maskShift])
         case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskShift])
         case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskShift])
+        case .appSwapLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
+        case .appSwapRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
+        case .appSwapUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
+        case .appSwapDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
+        case .appTitleUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskCommand, .maskShift])
+        case .appTitleDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskCommand, .maskShift])
         }
     }
 
@@ -1351,6 +1345,12 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: WidgetSwap.move(.right)
         case .pieceUp: WidgetSwap.move(.up)
         case .pieceDown: WidgetSwap.move(.down)
+        case .appSwapLeft: _ = CornerSwap.tellApp("buttons", .left)
+        case .appSwapRight: _ = CornerSwap.tellApp("buttons", .right)
+        case .appSwapUp: _ = CornerSwap.tellApp("buttons", .up)
+        case .appSwapDown: _ = CornerSwap.tellApp("buttons", .down)
+        case .appTitleUp: _ = CornerSwap.tellApp("bands", .up)
+        case .appTitleDown: _ = CornerSwap.tellApp("bands", .down)
         }
     }
 }
