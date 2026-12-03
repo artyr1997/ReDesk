@@ -97,13 +97,16 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌃⌥F | the focus: the window / the desk |
 | fn ← → / fn ↑ ↓ | spacing, across / down |
 | fn A + arrows | the same in every app |
+| ⌃ 1…4 + arrow | side button 1–4 (desk or app in front) to the next corner |
+| ⌃⌘ ← / → | desktops and wallpapers trade sides |
+| ⌃⌘ ↑ / ↓ | the wave (in an app, its title) to the top / foot |
 
 **Desktops**
 
 | Key | Does |
 | :--- | :--- |
 | ⌥↑ / ⌥↓ | the desktop above / below |
-| ⌘⌃↑ / ⌘⌃↓ | take the window there |
+| ⌘⌃⌥↑ / ⌘⌃⌥↓ | take the window there |
 | ⌥← / ⌥→ | previous / next wallpaper |
 
 ## Build from source

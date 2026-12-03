@@ -69,9 +69,10 @@ enum CornerSwap {
     static var hovered: String?
 
     /// the chosen word one corner that way: ← / → across, ↑ / ↓ down (nothing past the screen's side)
-    static func move(_ way: Way) {
+    static func move(_ way: Way, number: Int? = nil) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        guard let word = corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
+        let numbered = number.flatMap { corners.indices.contains($0 - 1) ? corners[$0 - 1] : nil }
+        guard let word = numbered ?? corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
         let from = slot(of: word)
         let to: Int?
         switch way {
@@ -87,7 +88,15 @@ enum CornerSwap {
     }
     enum Way { case left, right, up, down }
 
-    /// The app in front, a Re app (⌃⌥⌘ and an arrow, ⌃⌥⌘⇧ ↑ / ↓): told to move its own pieces
+    /// ⌃ and a number (1 to 4) held, then an arrow: that side button to the next corner that way, in the Re app
+    /// in front (its buttons as it puts them: 1 top left, 2 top right, 3 bottom left, 4 bottom right), else on
+    /// the desk (FILE, SURF, TERM, NOTE)
+    static func moveNumbered(_ number: Int, _ way: Way) {
+        if tellApp("button\(number)", way) { return }
+        move(way, number: number)
+    }
+
+    /// The app in front, a Re app (⌃, a button's number and an arrow; ⌃⌘↑ / ↓): told to move its own pieces
     /// ("<bundle> <buttons|bands> <way>", com.artursavytskyi.re.arrange). Whether it was.
     static func tellApp(_ what: String, _ way: Way) -> Bool {
         guard let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, tiledApps.contains(bundle) else { return false }
@@ -99,7 +108,7 @@ enum CornerSwap {
     }
 }
 
-/// The desk's other pieces moved about by ⌃⌥⇧ and an arrow: ← / → the desktops and the wallpapers trade
+/// The desk's other pieces moved about by ⌃⌘ and an arrow: ← / → the desktops and the wallpapers trade
 /// sides (left and right edges), ↑ / ↓ the wave goes to the top or to the foot. Kept.
 enum WidgetSwap {
     /// the desktops on the right, the wallpapers on the left
@@ -127,6 +136,8 @@ enum WidgetSwap {
                 sidesTraded.toggle()
             }
         case .up, .down:
+            // a Re app in front: its title to the top or to the foot
+            if CornerSwap.tellApp("bands", way) { return }
             if way == .up, !waveTop { waveTop = true }
             if way == .down, waveTop { waveTop = false }
         }
@@ -1118,7 +1129,6 @@ enum DeskKey: String, CaseIterable {
     case openFile, openSurf, openTerm, openNote
     case swapLeft, swapRight, swapUp, swapDown
     case pieceLeft, pieceRight, pieceUp, pieceDown
-    case appSwapLeft, appSwapRight, appSwapUp, appSwapDown, appTitleUp, appTitleDown
 
     /// its line in the popup
     var title: String {
@@ -1160,9 +1170,7 @@ enum DeskKey: String, CaseIterable {
         case .openNote: "ReNote"
         case .swapLeft, .swapRight, .swapUp, .swapDown: "the corner word (pointed at, or the app in front) to the next corner"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers: left / right"
-        case .pieceUp, .pieceDown: "the wave: top / foot"
-        case .appSwapLeft, .appSwapRight, .appSwapUp, .appSwapDown: "in the app: the side button (pointed at) to the next corner"
-        case .appTitleUp, .appTitleDown: "in the app: the title at the top / at the foot"
+        case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
         }
     }
 
@@ -1231,8 +1239,8 @@ enum DeskKey: String, CaseIterable {
         case .arrange6: return Shortcut(key: kVK_ANSI_6, flags: cmd)
         case .desktopUp: return Shortcut(key: kVK_UpArrow, flags: .maskAlternate)
         case .desktopDown: return Shortcut(key: kVK_DownArrow, flags: .maskAlternate)
-        case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl])
-        case .carryDown: return Shortcut(key: kVK_DownArrow, flags: [.maskCommand, .maskControl])
+        case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl, .maskAlternate])
+        case .carryDown: return Shortcut(key: kVK_DownArrow, flags: [.maskCommand, .maskControl, .maskAlternate])
         case .wallpaperBack: return Shortcut(key: kVK_LeftArrow, flags: .maskAlternate)
         case .wallpaperNext: return Shortcut(key: kVK_RightArrow, flags: .maskAlternate)
         case .openFile: return Shortcut(key: kVK_ANSI_F, flags: [])
@@ -1243,16 +1251,10 @@ enum DeskKey: String, CaseIterable {
         case .swapRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
         case .swapUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
         case .swapDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
-        case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskAlternate, .maskShift])
-        case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskAlternate, .maskShift])
-        case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskShift])
-        case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskShift])
-        case .appSwapLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
-        case .appSwapRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
-        case .appSwapUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
-        case .appSwapDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskCommand])
-        case .appTitleUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskCommand, .maskShift])
-        case .appTitleDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskCommand, .maskShift])
+        case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskCommand])
+        case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskCommand])
+        case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskCommand])
+        case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskCommand])
         }
     }
 
@@ -1345,12 +1347,6 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: WidgetSwap.move(.right)
         case .pieceUp: WidgetSwap.move(.up)
         case .pieceDown: WidgetSwap.move(.down)
-        case .appSwapLeft: _ = CornerSwap.tellApp("buttons", .left)
-        case .appSwapRight: _ = CornerSwap.tellApp("buttons", .right)
-        case .appSwapUp: _ = CornerSwap.tellApp("buttons", .up)
-        case .appSwapDown: _ = CornerSwap.tellApp("buttons", .down)
-        case .appTitleUp: _ = CornerSwap.tellApp("bands", .up)
-        case .appTitleDown: _ = CornerSwap.tellApp("bands", .down)
         }
     }
 }
@@ -1359,7 +1355,7 @@ enum DeskKey: String, CaseIterable {
 /// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌘J English / 日本語, ⌘= plus marks, ⌘- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
-/// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
+/// in front taken there (⌘⌃⌥↑ / ↓); ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
 /// arrows stay the text's (but in ReTerm and ReNote). Taking a key away from an app needs an event tap, which needs the Accessibility
 /// permission.
 enum CommandKeys {
@@ -1368,6 +1364,8 @@ enum CommandKeys {
     static var recording = false
     /// A held down with fn: the distances' keys set every app's at once
     static var allHeld = false
+    /// ⌃ with 1…4 held: the number of the side button the arrows move
+    static var numberHeld: Int?
 
     /// the desk or a Re app in front (for the tap, before any key's action)
     static func oursInFrontNow() -> Bool { oursInFront() }
@@ -1397,6 +1395,30 @@ enum CommandKeys {
                 let others = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
                 if event.flags.contains(.maskSecondaryFn) && others.isEmpty && (CommandKeys.allHeld || CommandKeys.oursInFrontNow()) {
                     CommandKeys.allHeld = true
+                    return nil
+                }
+            }
+            // ⌃ and 1…4 held (the number kept, typing nothing), then an arrow: that side button moved
+            let numbers = [kVK_ANSI_1: 1, kVK_ANSI_2: 2, kVK_ANSI_3: 3, kVK_ANSI_4: 4]
+            if let number = numbers[key] {
+                if type == .keyUp {
+                    guard CommandKeys.numberHeld == number else { return Unmanaged.passUnretained(event) }
+                    CommandKeys.numberHeld = nil
+                    return nil
+                }
+                let mods = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
+                if mods == .maskControl, !CommandKeys.recording, CommandKeys.numberHeld == number || CommandKeys.oursInFrontNow() {
+                    CommandKeys.numberHeld = number
+                    return nil
+                }
+            }
+            if type == .keyDown, let number = CommandKeys.numberHeld,
+               event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]) == .maskControl {
+                let ways = [kVK_LeftArrow: CornerSwap.Way.left, kVK_RightArrow: .right, kVK_UpArrow: .up, kVK_DownArrow: .down]
+                if let way = ways[key] {
+                    if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                        DispatchQueue.main.async { CornerSwap.moveNumbered(number, way) }
+                    }
                     return nil
                 }
             }
