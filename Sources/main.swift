@@ -46,8 +46,9 @@ let corners = [
     Corner(name: "NOTE", app: "ReNote", bundle: "com.artursavytskyi.renote", left: false, top: false),
 ]
 
-/// A corner word moved by ⌃⌥ and an arrow to the next corner that way, trading places with the word there;
-/// the other two stay where they are. The word under the pointer, else that of the Re app in front. Kept.
+/// A corner word moved by ⌃ and its corner's number held (1 top left, 2 top right, 3 bottom left, 4 bottom
+/// right, whichever word stands there), then an arrow: to the next corner that way, trading places with the
+/// word there; the other two stay where they are. Kept.
 enum CornerSwap {
     static let changed = Notification.Name("ReDeskCornerSwapChanged")
     /// the corners top left, top right, bottom left, bottom right: which word (its place in `corners`) in each
@@ -65,15 +66,9 @@ enum CornerSwap {
         let home = (corner.homeTop ? 0 : 2) + (corner.homeLeft ? 0 : 1)
         return order.firstIndex(of: home) ?? home
     }
-    /// the word under the pointer (its name), as the corner words see it
-    static var hovered: String?
-
-    /// the chosen word one corner that way: ← / → across, ↑ / ↓ down (nothing past the screen's side)
-    static func move(_ way: Way, number: Int? = nil) {
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let numbered = number.flatMap { corners.indices.contains($0 - 1) ? corners[$0 - 1] : nil }
-        guard let word = numbered ?? corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
-        let from = slot(of: word)
+    /// what stands in that corner (0 top left … 3 bottom right) one corner that way: ← / → across, ↑ / ↓ down
+    /// (nothing past the screen's side)
+    static func move(from: Int, _ way: Way) {
         let to: Int?
         switch way {
         case .left: to = from % 2 == 1 ? from - 1 : nil
@@ -81,19 +76,19 @@ enum CornerSwap {
         case .up: to = from >= 2 ? from - 2 : nil
         case .down: to = from < 2 ? from + 2 : nil
         }
-        guard let to else { return }
+        guard let to, (0...3).contains(from) else { return }
         var o = order
         o.swapAt(from, to)
         order = o
     }
     enum Way { case left, right, up, down }
 
-    /// ⌃ and a number (1 to 4) held, then an arrow: that side button to the next corner that way, in the Re app
-    /// in front (its buttons as it puts them: 1 top left, 2 top right, 3 bottom left, 4 bottom right), else on
-    /// the desk (FILE, SURF, TERM, NOTE)
+    /// ⌃ and a corner's number (1 top left, 2 top right, 3 bottom left, 4 bottom right) held, then an arrow:
+    /// the side button standing in that corner now to the next corner that way, in the Re app in front, else
+    /// the desk's word there
     static func moveNumbered(_ number: Int, _ way: Way) {
         if tellApp("button\(number)", way) { return }
-        move(way, number: number)
+        move(from: number - 1, way)
     }
 
     /// The app in front, a Re app (⌃, a button's number and an arrow; ⌃⌘↑ / ↓): told to move its own pieces
@@ -1127,7 +1122,6 @@ enum DeskKey: String, CaseIterable {
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
-    case swapLeft, swapRight, swapUp, swapDown
     case pieceLeft, pieceRight, pieceUp, pieceDown
 
     /// its line in the popup
@@ -1168,7 +1162,6 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
-        case .swapLeft, .swapRight, .swapUp, .swapDown: "the corner word (pointed at, or the app in front) to the next corner"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers: left / right"
         case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
         }
@@ -1247,10 +1240,6 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: return Shortcut(key: kVK_ANSI_S, flags: [])
         case .openTerm: return Shortcut(key: kVK_ANSI_T, flags: [])
         case .openNote: return Shortcut(key: kVK_ANSI_N, flags: [])
-        case .swapLeft: return Shortcut(key: kVK_LeftArrow, flags: ctrlAlt)
-        case .swapRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
-        case .swapUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
-        case .swapDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
         case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskCommand])
         case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskCommand])
         case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskCommand])
@@ -1339,10 +1328,6 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
         case .openNote: ReDesk.open(corners[3])
-        case .swapLeft: CornerSwap.move(.left)
-        case .swapRight: CornerSwap.move(.right)
-        case .swapUp: CornerSwap.move(.up)
-        case .swapDown: CornerSwap.move(.down)
         case .pieceLeft: WidgetSwap.move(.left)
         case .pieceRight: WidgetSwap.move(.right)
         case .pieceUp: WidgetSwap.move(.up)
@@ -2916,10 +2901,9 @@ final class WordView: DeskView {
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true; CornerSwap.hovered = corner.name }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        if CornerSwap.hovered == corner.name { CornerSwap.hovered = nil }
     }
     override func mouseDown(with event: NSEvent) { open(corner) }
 
@@ -5286,7 +5270,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: .wallpapersListed, object: nil)
-        // the corner words traded about (⌃⌥ and the arrows): each to its new corner
+        // the corner words traded about (⌃, the corner's number and an arrow): each to its new corner
         NotificationCenter.default.addObserver(self, selector: #selector(moveTraded), name: CornerSwap.changed, object: nil)
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
         NotificationCenter.default.addObserver(forName: SideMargin.changed, object: nil, queue: .main) { [weak self] _ in
