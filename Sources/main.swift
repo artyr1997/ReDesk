@@ -30,7 +30,7 @@ struct Corner {
     /// where it stands as it comes
     let homeLeft: Bool
     let homeTop: Bool
-    /// where it stands now: left and right traded (⌃⌥→), top and bottom (⌃⌥↓), kept
+    /// where it stands now: left and right traded (⌃⌥← / ⌃⌥→), top and bottom (⌃⌥↑ / ⌃⌥↓), kept
     var left: Bool { homeLeft != CornerSwap.across }
     var top: Bool { homeTop != CornerSwap.down }
 
@@ -1032,7 +1032,7 @@ enum DeskKey: String, CaseIterable {
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
-    case swapAcross, swapDown
+    case swapLeft, swapRight, swapUp, swapDown
 
     /// its line in the popup
     var title: String {
@@ -1072,8 +1072,8 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
-        case .swapAcross: "corner words: left / right"
-        case .swapDown: "corner words: top / bottom"
+        case .swapLeft, .swapRight: "corner words: left / right"
+        case .swapUp, .swapDown: "corner words: top / bottom"
         }
     }
 
@@ -1150,7 +1150,9 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: return Shortcut(key: kVK_ANSI_S, flags: [])
         case .openTerm: return Shortcut(key: kVK_ANSI_T, flags: [])
         case .openNote: return Shortcut(key: kVK_ANSI_N, flags: [])
-        case .swapAcross: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
+        case .swapLeft: return Shortcut(key: kVK_LeftArrow, flags: ctrlAlt)
+        case .swapRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
+        case .swapUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
         case .swapDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
         }
     }
@@ -1236,8 +1238,8 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
         case .openNote: ReDesk.open(corners[3])
-        case .swapAcross: CornerSwap.across.toggle()
-        case .swapDown: CornerSwap.down.toggle()
+        case .swapLeft, .swapRight: CornerSwap.across.toggle()
+        case .swapUp, .swapDown: CornerSwap.down.toggle()
         }
     }
 }
@@ -5148,7 +5150,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: .wallpapersListed, object: nil)
-        // the corner words traded about (⌃⌥→ / ⌃⌥↓): each to its new corner
+        // the corner words traded about (⌃⌥ and the arrows): each to its new corner
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: CornerSwap.changed, object: nil)
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
         NotificationCenter.default.addObserver(forName: SideMargin.changed, object: nil, queue: .main) { [weak self] _ in
