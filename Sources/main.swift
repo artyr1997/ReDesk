@@ -83,12 +83,23 @@ enum CornerSwap {
     }
     enum Way { case left, right, up, down }
 
-    /// ⌃ and a corner's number (1 top left, 2 top right, 3 bottom left, 4 bottom right) held, then an arrow:
-    /// the side button standing in that corner now to the next corner that way, in the Re app in front, else
-    /// the desk's word there
-    static func moveNumbered(_ number: Int, _ way: Way) {
-        if tellApp("button\(number)", way) { return }
-        move(from: number - 1, way)
+    /// ⌃ and a corner's number (1 top left, 2 top right, 3 bottom left, 4 bottom right) held: the side button
+    /// standing in that corner taken up; each arrow then moves it on, corner after corner, as long as the keys
+    /// are held (in the Re app in front, else the desk's word). Where it went (0…3), or nil if it could not.
+    static func moveNumbered(from: Int, _ way: Way) -> Int? {
+        let to: Int?
+        switch way {
+        case .left: to = from % 2 == 1 ? from - 1 : nil
+        case .right: to = from % 2 == 0 ? from + 1 : nil
+        case .up: to = from >= 2 ? from - 2 : nil
+        case .down: to = from < 2 ? from + 2 : nil
+        }
+        guard let to else { return nil }
+        DispatchQueue.main.async {
+            if tellApp("button\(from + 1)", way) { return }
+            move(from: from, way)
+        }
+        return to
     }
 
     /// The app in front, a Re app (⌃, a button's number and an arrow; ⌃⌘↑ / ↓): told to move its own pieces
@@ -1351,6 +1362,8 @@ enum CommandKeys {
     static var allHeld = false
     /// ⌃ with 1…4 held: the number of the side button the arrows move
     static var numberHeld: Int?
+    /// the corner the button taken up with it stands in now (0…3): it follows the arrows until the keys are let go
+    static var heldCorner: Int?
 
     /// the desk or a Re app in front (for the tap, before any key's action)
     static func oursInFrontNow() -> Bool { oursInFront() }
@@ -1363,6 +1376,7 @@ enum CommandKeys {
             return
         }
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+            | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                            eventsOfInterest: mask, callback: { _, type, event, _ in
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -1389,20 +1403,31 @@ enum CommandKeys {
                 if type == .keyUp {
                     guard CommandKeys.numberHeld == number else { return Unmanaged.passUnretained(event) }
                     CommandKeys.numberHeld = nil
+                    CommandKeys.heldCorner = nil
                     return nil
                 }
                 let mods = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
                 if mods == .maskControl, !CommandKeys.recording, CommandKeys.numberHeld == number || CommandKeys.oursInFrontNow() {
+                    // held anew (not the key repeating): the button in that corner taken up
+                    if CommandKeys.numberHeld != number { CommandKeys.heldCorner = number - 1 }
                     CommandKeys.numberHeld = number
                     return nil
                 }
             }
-            if type == .keyDown, let number = CommandKeys.numberHeld,
+            // ⌃ let go: the button set down; the next number takes up another
+            if type == .flagsChanged {
+                if !event.flags.contains(.maskControl), CommandKeys.numberHeld != nil {
+                    CommandKeys.numberHeld = nil
+                    CommandKeys.heldCorner = nil
+                }
+                return Unmanaged.passUnretained(event)
+            }
+            if type == .keyDown, CommandKeys.numberHeld != nil, let from = CommandKeys.heldCorner,
                event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]) == .maskControl {
                 let ways = [kVK_LeftArrow: CornerSwap.Way.left, kVK_RightArrow: .right, kVK_UpArrow: .up, kVK_DownArrow: .down]
                 if let way = ways[key] {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
-                        DispatchQueue.main.async { CornerSwap.moveNumbered(number, way) }
+                        if let to = CornerSwap.moveNumbered(from: from, way) { CommandKeys.heldCorner = to }
                     }
                     return nil
                 }
