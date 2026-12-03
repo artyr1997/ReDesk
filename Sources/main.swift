@@ -102,7 +102,7 @@ enum CornerSwap {
         return to
     }
 
-    /// The app in front, a Re app (⌃, a button's number and an arrow; ⌃⌘↑ / ↓): told to move its own pieces
+    /// The app in front, a Re app (⌃, a button's number and an arrow; ⌃⌥↑ / ↓): told to move its own pieces
     /// ("<bundle> <buttons|bands> <way>", com.artursavytskyi.re.arrange). Whether it was.
     static func tellApp(_ what: String, _ way: Way) -> Bool {
         guard let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, tiledApps.contains(bundle) else { return false }
@@ -114,7 +114,7 @@ enum CornerSwap {
     }
 }
 
-/// The desk's other pieces moved about by ⌃⌘ and an arrow: ← / → the desktops and the wallpapers trade
+/// The desk's other pieces moved about by ⌃⌥ and an arrow: ← / → the desktops and the wallpapers trade
 /// sides (left and right edges), ↑ / ↓ the wave goes to the top or to the foot. Kept.
 enum WidgetSwap {
     /// the desktops on the right, the wallpapers on the left
@@ -1251,10 +1251,10 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: return Shortcut(key: kVK_ANSI_S, flags: [])
         case .openTerm: return Shortcut(key: kVK_ANSI_T, flags: [])
         case .openNote: return Shortcut(key: kVK_ANSI_N, flags: [])
-        case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskCommand])
-        case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskCommand])
-        case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskCommand])
-        case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskCommand])
+        case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: ctrlAlt)
+        case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
+        case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
+        case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
         }
     }
 
