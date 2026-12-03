@@ -27,8 +27,16 @@ struct Corner {
     var word: String { Flap.text(tr(name), seed: name) }
     let app: String
     let bundle: String
-    let left: Bool
-    let top: Bool
+    /// where it stands as it comes
+    let homeLeft: Bool
+    let homeTop: Bool
+    /// where it stands now: left and right traded (⌃⌥→), top and bottom (⌃⌥↓), kept
+    var left: Bool { homeLeft != CornerSwap.across }
+    var top: Bool { homeTop != CornerSwap.down }
+
+    init(name: String, app: String, bundle: String, left: Bool, top: Bool) {
+        self.name = name; self.app = app; self.bundle = bundle; homeLeft = left; homeTop = top
+    }
 }
 
 let corners = [
@@ -37,6 +45,19 @@ let corners = [
     Corner(name: "TERM", app: "ReTerm", bundle: "com.artursavytskyi.reterm", left: true, top: false),
     Corner(name: "NOTE", app: "ReNote", bundle: "com.artursavytskyi.renote", left: false, top: false),
 ]
+
+/// The corner words traded about: the left ones with the right, the top ones with the bottom; kept.
+enum CornerSwap {
+    static let changed = Notification.Name("ReDeskCornerSwapChanged")
+    static var across: Bool {
+        get { UserDefaults.standard.bool(forKey: "cornersAcross") }
+        set { UserDefaults.standard.set(newValue, forKey: "cornersAcross"); NotificationCenter.default.post(name: changed, object: nil) }
+    }
+    static var down: Bool {
+        get { UserDefaults.standard.bool(forKey: "cornersDown") }
+        set { UserDefaults.standard.set(newValue, forKey: "cornersDown"); NotificationCenter.default.post(name: changed, object: nil) }
+    }
+}
 
 
 /// Same rhythm as the apps' side buttons: 20pt letters, one every 32pt, upright.
@@ -1011,6 +1032,7 @@ enum DeskKey: String, CaseIterable {
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
+    case swapAcross, swapDown
 
     /// its line in the popup
     var title: String {
@@ -1050,6 +1072,8 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
+        case .swapAcross: "corner words: left / right"
+        case .swapDown: "corner words: top / bottom"
         }
     }
 
@@ -1126,6 +1150,8 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: return Shortcut(key: kVK_ANSI_S, flags: [])
         case .openTerm: return Shortcut(key: kVK_ANSI_T, flags: [])
         case .openNote: return Shortcut(key: kVK_ANSI_N, flags: [])
+        case .swapAcross: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
+        case .swapDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
         }
     }
 
@@ -1210,6 +1236,8 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
         case .openNote: ReDesk.open(corners[3])
+        case .swapAcross: CornerSwap.across.toggle()
+        case .swapDown: CornerSwap.down.toggle()
         }
     }
 }
@@ -5120,6 +5148,8 @@ final class Desk: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: .wallpapersListed, object: nil)
+        // the corner words traded about (⌃⌥→ / ⌃⌥↓): each to its new corner
+        NotificationCenter.default.addObserver(self, selector: #selector(layout), name: CornerSwap.changed, object: nil)
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
         NotificationCenter.default.addObserver(forName: SideMargin.changed, object: nil, queue: .main) { [weak self] _ in
             self?.placePieces()
