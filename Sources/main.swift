@@ -88,6 +88,49 @@ enum CornerSwap {
     enum Way { case left, right, up, down }
 }
 
+/// The desk's other pieces moved about by ⌃⌥⇧ and an arrow: ← / → the desktops and the wallpapers trade
+/// sides (left and right edges), ↑ / ↓ the wave goes to the top or to the foot. Kept.
+enum WidgetSwap {
+    /// the desktops on the right, the wallpapers on the left
+    static var sidesTraded: Bool {
+        get { UserDefaults.standard.bool(forKey: "widgetSidesTraded") }
+        set { UserDefaults.standard.set(newValue, forKey: "widgetSidesTraded"); NotificationCenter.default.post(name: CornerSwap.changed, object: nil) }
+    }
+    /// the wave at the top (halfway between the screen's top and FILE and SURF)
+    static var waveTop: Bool {
+        get { UserDefaults.standard.bool(forKey: "waveTop") }
+        set { UserDefaults.standard.set(newValue, forKey: "waveTop"); NotificationCenter.default.post(name: CornerSwap.changed, object: nil) }
+    }
+    /// the desktops (or, the sides traded, the wallpapers) that way: ← to the left edge, → to the right;
+    /// the wave ↑ to the top, ↓ to the foot
+    static func move(_ way: CornerSwap.Way) {
+        switch way {
+        case .left, .right:
+            // the piece under the pointer goes that way; with none, whichever is on the other side comes
+            let hovered = pointedAt()
+            let wantsLeft = way == .left
+            if let hovered {
+                let onLeft = (hovered == .desktops) != sidesTraded
+                if onLeft != wantsLeft { sidesTraded.toggle() }
+            } else {
+                sidesTraded.toggle()
+            }
+        case .up: if !waveTop { waveTop = true }
+        case .down: if waveTop { waveTop = false }
+        }
+    }
+    enum Piece { case desktops, wallpapers }
+    /// the pieces' windows, for the pointer
+    static var desktopsWindows: [NSWindow] = []
+    static var wallpapersWindows: [NSWindow] = []
+    private static func pointedAt() -> Piece? {
+        let at = NSEvent.mouseLocation
+        if desktopsWindows.contains(where: { $0.isVisible && $0.frame.insetBy(dx: -12, dy: -12).contains(at) }) { return .desktops }
+        if wallpapersWindows.contains(where: { $0.isVisible && $0.frame.insetBy(dx: -12, dy: -12).contains(at) }) { return .wallpapers }
+        return nil
+    }
+}
+
 
 /// Same rhythm as the apps' side buttons: 20pt letters, one every 32pt, upright.
 let letterSize: CGFloat = 20
@@ -1062,6 +1105,7 @@ enum DeskKey: String, CaseIterable {
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
     case swapLeft, swapRight, swapUp, swapDown
+    case pieceLeft, pieceRight, pieceUp, pieceDown
 
     /// its line in the popup
     var title: String {
@@ -1102,6 +1146,8 @@ enum DeskKey: String, CaseIterable {
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
         case .swapLeft, .swapRight, .swapUp, .swapDown: "the corner word (pointed at, or the app in front) to the next corner"
+        case .pieceLeft, .pieceRight: "the desktops and the wallpapers: left / right"
+        case .pieceUp, .pieceDown: "the wave: top / foot"
         }
     }
 
@@ -1182,6 +1228,10 @@ enum DeskKey: String, CaseIterable {
         case .swapRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
         case .swapUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
         case .swapDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
+        case .pieceLeft: return Shortcut(key: kVK_LeftArrow, flags: [.maskControl, .maskAlternate, .maskShift])
+        case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: [.maskControl, .maskAlternate, .maskShift])
+        case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: [.maskControl, .maskAlternate, .maskShift])
+        case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: [.maskControl, .maskAlternate, .maskShift])
         }
     }
 
@@ -1270,6 +1320,10 @@ enum DeskKey: String, CaseIterable {
         case .swapRight: CornerSwap.move(.right)
         case .swapUp: CornerSwap.move(.up)
         case .swapDown: CornerSwap.move(.down)
+        case .pieceLeft: WidgetSwap.move(.left)
+        case .pieceRight: WidgetSwap.move(.right)
+        case .pieceUp: WidgetSwap.move(.up)
+        case .pieceDown: WidgetSwap.move(.down)
         }
     }
 }
@@ -5174,7 +5228,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         // the wave at the bottom, between TERM and NOTE; only to look at, clicks go through
         let waveWindow = DeskWindow(view: wave) { l in
             let width = l.area.width * 0.24
-            return NSRect(x: l.area.midX - width / 2, y: l.waveLine - 22, width: width, height: 44)
+            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
         }
         waveWindow.ignoresMouseEvents = true
         windows.append(waveWindow)
@@ -5285,16 +5339,23 @@ final class Desk: NSObject, NSApplicationDelegate {
                 return NSRect(x: x, y: y, width: columnWidth, height: height)
             }
         }
-        // the wallpapers on the right edge, around its middle, as the desktops on the left
-        pieces.append(DeskWindow(view: wallpapers) { l in
+        // the wallpapers on the right edge, around its middle, as the desktops on the left (or the other way
+        // round, ⌃⌥⇧← / ⌃⌥⇧→)
+        let wallpapersWindow = DeskWindow(view: wallpapers) { l in
             let height = WallpaperView.spacing * CGFloat(max(Wallpapers.all.count, 1) + 1)
-            return NSRect(x: l.rightX - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
-        })
+            let x = WidgetSwap.sidesTraded ? l.leftX : l.rightX
+            return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
+        }
+        pieces.append(wallpapersWindow)
         // the desktops on the left edge, around its middle (room for eight)
-        pieces.append(DeskWindow(view: DesktopsView()) { l in
+        let desktopsWindow = DeskWindow(view: DesktopsView()) { l in
             let height = DesktopsView.spacing * 8
-            return NSRect(x: l.leftX - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
-        })
+            let x = WidgetSwap.sidesTraded ? l.rightX : l.leftX
+            return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
+        }
+        pieces.append(desktopsWindow)
+        WidgetSwap.wallpapersWindows.append(wallpapersWindow)
+        WidgetSwap.desktopsWindows.append(desktopsWindow)
         return pieces
     }
 
