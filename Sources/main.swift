@@ -1245,8 +1245,8 @@ enum DeskKey: String, CaseIterable {
         case .arrange6: return Shortcut(key: kVK_ANSI_6, flags: cmd)
         case .desktopUp: return Shortcut(key: kVK_UpArrow, flags: .maskAlternate)
         case .desktopDown: return Shortcut(key: kVK_DownArrow, flags: .maskAlternate)
-        case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl, .maskAlternate])
-        case .carryDown: return Shortcut(key: kVK_DownArrow, flags: [.maskCommand, .maskControl, .maskAlternate])
+        case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl])
+        case .carryDown: return Shortcut(key: kVK_DownArrow, flags: [.maskCommand, .maskControl])
         case .wallpaperBack: return Shortcut(key: kVK_LeftArrow, flags: .maskAlternate)
         case .wallpaperNext: return Shortcut(key: kVK_RightArrow, flags: .maskAlternate)
         case .openFile: return Shortcut(key: kVK_ANSI_F, flags: [])
@@ -1353,7 +1353,7 @@ enum DeskKey: String, CaseIterable {
 /// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌘J English / 日本語, ⌘= plus marks, ⌘- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
-/// in front taken there (⌘⌃⌥↑ / ↓); ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
+/// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
 /// arrows stay the text's (but in ReTerm and ReNote). Taking a key away from an app needs an event tap, which needs the Accessibility
 /// permission.
 enum CommandKeys {

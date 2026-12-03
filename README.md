@@ -106,7 +106,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | Key | Does |
 | :--- | :--- |
 | ⌥↑ / ⌥↓ | the desktop above / below |
-| ⌘⌃⌥↑ / ⌘⌃⌥↓ | take the window there |
+| ⌘⌃↑ / ⌘⌃↓ | take the window there |
 | ⌥← / ⌥→ | previous / next wallpaper |
 
 ## Build from source
