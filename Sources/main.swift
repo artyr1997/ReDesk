@@ -5238,7 +5238,7 @@ final class Desk: NSObject, NSApplicationDelegate {
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: .wallpapersListed, object: nil)
         // the corner words traded about (⌃⌥ and the arrows): each to its new corner
-        NotificationCenter.default.addObserver(self, selector: #selector(layout), name: CornerSwap.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(moveTraded), name: CornerSwap.changed, object: nil)
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
         NotificationCenter.default.addObserver(forName: SideMargin.changed, object: nil, queue: .main) { [weak self] _ in
             self?.placePieces()
@@ -5416,6 +5416,55 @@ final class Desk: NSObject, NSApplicationDelegate {
 
     /// The desk's own pieces (the corner words, the dots, the day line, the wave): gone in
     /// Almost Full, where only the apps across the top stay; they fade out and back.
+    /// how many trades have begun: a later one takes over from one still under way
+    private var trades = 0
+
+    /// The pieces that change places (a corner word, the desktops, the wallpapers, the wave) leave and come back
+    /// quietly: each fades as it drifts a few points towards where it goes, and, there, comes in from those few
+    /// points short of it, settling as it shows. The others keep still.
+    @objc private func moveTraded() {
+        trades += 1
+        let mine = trades
+        guard let main = NSScreen.screens.first else { return }
+        var placed: [(DeskWindow, NSScreen)] = windows.map { ($0, main) }
+        for (set, screen) in zip(others, NSScreen.screens.dropFirst()) { placed += set.map { ($0, screen) } }
+        let target = { (w: DeskWindow, screen: NSScreen) in w.frameOn(Layout(area: screen.frame)).integral }
+        let moving = placed.filter { target($0.0, $0.1) != $0.0.frame }
+        guard !moving.isEmpty else { return }
+        let hidden = Tiler.shared.on && Tiler.shared.almostFull
+        let drift: CGFloat = 8
+        // which way each goes, a few points of it
+        let step = { (from: NSRect, to: NSRect) -> CGVector in
+            let dx = to.midX - from.midX, dy = to.midY - from.midY, d = max(hypot(dx, dy), 1)
+            return CGVector(dx: dx / d * drift, dy: dy / d * drift)
+        }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            for (w, screen) in moving {
+                let v = step(w.frame, target(w, screen))
+                w.animator().alphaValue = 0
+                w.animator().setFrame(w.frame.offsetBy(dx: v.dx, dy: v.dy), display: false)
+            }
+        }, completionHandler: { [weak self] in
+            guard let self, mine == self.trades else { return }
+            for (w, screen) in moving {
+                let to = target(w, screen)
+                let v = step(w.frame, to)
+                w.setFrame(to.offsetBy(dx: -v.dx, dy: -v.dy), display: true)
+                w.contentView?.needsDisplay = true
+            }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.45
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1)
+                for (w, screen) in moving {
+                    w.animator().alphaValue = hidden ? 0 : 1
+                    w.animator().setFrame(target(w, screen), display: true)
+                }
+            }
+        })
+    }
+
     private func showPieces(animated: Bool = true) {
         let hidden = Tiler.shared.on && Tiler.shared.almostFull
         for window in allPieces {
