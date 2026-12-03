@@ -46,8 +46,8 @@ let corners = [
     Corner(name: "NOTE", app: "ReNote", bundle: "com.artursavytskyi.renote", left: false, top: false),
 ]
 
-/// The corner words traded two at a time, the others staying where they are: ⌃⌥← the two on the left,
-/// ⌃⌥→ the two on the right, ⌃⌥↑ the two at the top, ⌃⌥↓ the two at the foot. Kept.
+/// A corner word moved by ⌃⌥ and an arrow to the next corner that way, trading places with the word there;
+/// the other two stay where they are. The word under the pointer, else that of the Re app in front. Kept.
 enum CornerSwap {
     static let changed = Notification.Name("ReDeskCornerSwapChanged")
     /// the corners top left, top right, bottom left, bottom right: which word (its place in `corners`) in each
@@ -65,12 +65,27 @@ enum CornerSwap {
         let home = (corner.homeTop ? 0 : 2) + (corner.homeLeft ? 0 : 1)
         return order.firstIndex(of: home) ?? home
     }
-    /// the words in two corners traded
-    static func trade(_ a: Int, _ b: Int) {
+    /// the word under the pointer (its name), as the corner words see it
+    static var hovered: String?
+
+    /// the chosen word one corner that way: ← / → across, ↑ / ↓ down (nothing past the screen's side)
+    static func move(_ way: Way) {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        guard let word = corners.first(where: { $0.name == hovered }) ?? corners.first(where: { $0.bundle == front }) else { return }
+        let from = slot(of: word)
+        let to: Int?
+        switch way {
+        case .left: to = from % 2 == 1 ? from - 1 : nil
+        case .right: to = from % 2 == 0 ? from + 1 : nil
+        case .up: to = from >= 2 ? from - 2 : nil
+        case .down: to = from < 2 ? from + 2 : nil
+        }
+        guard let to else { return }
         var o = order
-        o.swapAt(a, b)
+        o.swapAt(from, to)
         order = o
     }
+    enum Way { case left, right, up, down }
 }
 
 
@@ -1086,10 +1101,7 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
-        case .swapLeft: "the two corner words on the left traded"
-        case .swapRight: "the two corner words on the right traded"
-        case .swapUp: "the two corner words at the top traded"
-        case .swapDown: "the two corner words at the foot traded"
+        case .swapLeft, .swapRight, .swapUp, .swapDown: "the corner word (pointed at, or the app in front) to the next corner"
         }
     }
 
@@ -1254,10 +1266,10 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
         case .openNote: ReDesk.open(corners[3])
-        case .swapLeft: CornerSwap.trade(0, 2)
-        case .swapRight: CornerSwap.trade(1, 3)
-        case .swapUp: CornerSwap.trade(0, 1)
-        case .swapDown: CornerSwap.trade(2, 3)
+        case .swapLeft: CornerSwap.move(.left)
+        case .swapRight: CornerSwap.move(.right)
+        case .swapUp: CornerSwap.move(.up)
+        case .swapDown: CornerSwap.move(.down)
         }
     }
 }
@@ -2801,8 +2813,11 @@ final class WordView: DeskView {
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseEntered(with event: NSEvent) { hovered = true; CornerSwap.hovered = corner.name }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        if CornerSwap.hovered == corner.name { CornerSwap.hovered = nil }
+    }
     override func mouseDown(with event: NSEvent) { open(corner) }
 
     override func menuItems() -> [NSMenuItem] {
