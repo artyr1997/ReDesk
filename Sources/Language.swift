@@ -182,6 +182,8 @@ private let japaneseWords: [String: String] = [
     "the window becomes the main one": "このウィンドウをメインに",
     "pin the window to its place": "ウィンドウをその場に固定",
     "the desktops and the wallpapers (in an app, its side pieces): left / right": "デスクトップと壁紙（アプリでは横の部品）：左 / 右",
+    "the folder a favourite, or no more": "フォルダをお気に入りに / 外す",
+    "mark it with a shape": "形で印を付ける",
     "the wave (in an app, its title): top / foot": "波（アプリではタイトル）：上 / 下",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",
     "Drawing": "絵",

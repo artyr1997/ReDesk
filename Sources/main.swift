@@ -964,6 +964,8 @@ struct AppKey: Equatable {
         key("ReFile", "search", "search", 44, []),
         key("ReFile", "columns", "columns", 8, []),
         key("ReFile", "list", "list", 37, []),
+        key("ReFile", "favourite", "the folder a favourite, or no more", 3, []),
+        key("ReFile", "tag", "mark it with a shape", 17, []),
         key("ReFile", "sortName", "sort by name", 18, [.maskControl, .maskCommand]),
         key("ReFile", "sortKind", "sort by kind", 19, [.maskControl, .maskCommand]),
         key("ReFile", "sortDate", "sort by date", 20, [.maskControl, .maskCommand]),
