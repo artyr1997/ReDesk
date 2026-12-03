@@ -3197,11 +3197,8 @@ final class DayView: DeskView {
     }
 }
 
-/// The time at the top of the desk, between the screen's top and FILE and SURF: its figures one to a step,
-/// as the corner words' letters, with a diamond between the hours and the minutes that breathes with the
-/// seconds. Out from them both ways a faint line, the hour, a small diamond on it at the minute (the left end
-/// the hour's start, the right its end). A figure that changes leaves upwards fading as the new one rises into
-/// its place, as the desk's pieces move. Traded with the wave (⌃⌥↑ / ↓): at the foot while the wave is up.
+/// The time at the top of the desk, between the screen's top and FILE and SURF: small, light figures in the
+/// desk's ink, nothing else. A figure that changes leaves upwards fading as the new one rises into its place. Traded with the wave (⌃⌥↑ / ↓): at the foot while the wave is up.
 final class TimeView: DeskView {
     /// the figures shown, and those before them while they turn
     private var shown = ""
@@ -3244,72 +3241,37 @@ final class TimeView: DeskView {
                     if CACurrentMediaTime() - self.turnedAt > self.turnFor { self.frames?.invalidate(); self.frames = nil }
                 }
             }
+            needsDisplay = true
         }
-        needsDisplay = true
     }
+
+    /// the desk's letters, small, the figures a little apart
+    private static let font: NSFont = NSFont(descriptor: letterFont.fontDescriptor, size: 13) ?? .systemFont(ofSize: 13, weight: .light)
+    private static let step: CGFloat = 11
 
     override func draw(_ dirtyRect: NSRect) {
         let mid = bounds.midY
-        let cells = shown.count
-        let width = CGFloat(cells) * letterStep
-        let left = bounds.midX - width / 2
-        let calendar = Calendar.current
-        let now = Date()
-        let second = CGFloat(calendar.component(.second, from: now))
-
-        // the hour: a faint line out from the figures both ways, the minute's diamond on it
-        let gap: CGFloat = 18
-        let lineLeft = NSRect(x: 0, y: mid - 0.75, width: max(0, left - gap), height: 1.5)
-        let lineRight = NSRect(x: left + width + gap, y: mid - 0.75, width: max(0, bounds.width - left - width - gap), height: 1.5)
-        faint.setFill()
-        lineLeft.fill()
-        lineRight.fill()
-        let minute = CGFloat(calendar.component(.minute, from: now)) + second / 60
-        let share = minute / 60
-        // along both lines as one, the figures skipped
-        let length = lineLeft.width + lineRight.width
-        var at = share * length
-        at = at <= lineLeft.width ? lineLeft.minX + at : lineRight.minX + (at - lineLeft.width)
-        let small: CGFloat = 4
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: at, y: mid + small))
-        path.line(to: NSPoint(x: at + small, y: mid))
-        path.line(to: NSPoint(x: at, y: mid - small))
-        path.line(to: NSPoint(x: at - small, y: mid))
-        path.close()
-        strong.setFill()
-        path.fill()
-
-        // the figures, one to a step; the colon a diamond breathing with the seconds
+        let chars = Array(shown), old = Array(before)
+        let left = bounds.midX - CGFloat(chars.count) * Self.step / 2
         let t = min(1, (CACurrentMediaTime() - turnedAt) / turnFor)
         let out = CGFloat(min(1, t / 0.35)), come = CGFloat(max(0, (t - 0.25) / 0.75))
-        let rise: CGFloat = 8
-        // easeIn going, a soft settle coming (as the desk's pieces)
-        let goEase = out * out
-        let comeEase = 1 - pow(1 - come, 3)
-        let shownArr = Array(shown), beforeArr = Array(before)
-        for i in 0..<cells {
-            let cx = left + (CGFloat(i) + 0.5) * letterStep
-            let ch = shownArr[i]
-            if ch == ":" {
-                let breath = 0.35 + 0.6 * (0.5 + 0.5 * cos(2 * .pi * Double(second) / 2))
-                drawDiamond(at: NSPoint(x: cx, y: mid), color: ink(0.5 * CGFloat(breath)))
-                continue
-            }
-            let old: Character? = before.count == cells ? beforeArr[i] : nil
-            let turning = t < 1 && old != nil && old != ch
-            if turning, let old {
-                draw(old, cx, mid + rise * goEase, 0.5 * (1 - goEase))
+        let goEase = out * out, comeEase = 1 - pow(1 - come, 3)
+        let rise: CGFloat = 4
+        for (i, ch) in chars.enumerated() {
+            let cx = left + (CGFloat(i) + 0.5) * Self.step
+            let was: Character? = old.count == chars.count ? old[i] : nil
+            if t < 1, let was, was != ch {
+                draw(was, cx, mid + rise * goEase, 0.5 * (1 - goEase))
                 draw(ch, cx, mid - rise * (1 - comeEase), 0.5 * comeEase)
             } else {
-                draw(ch, cx, mid, 0.5)
+                draw(ch, cx, mid, ch == ":" ? 0.3 : 0.5)
             }
         }
     }
 
     private func draw(_ c: Character, _ x: CGFloat, _ y: CGFloat, _ alpha: CGFloat) {
         guard alpha > 0.005 else { return }
-        let text = NSAttributedString(string: String(c), attributes: [.font: letterFont, .foregroundColor: ink(alpha)])
+        let text = NSAttributedString(string: String(c), attributes: [.font: Self.font, .foregroundColor: ink(alpha)])
         let size = text.size()
         text.draw(at: NSPoint(x: x - size.width / 2, y: y - size.height / 2))
     }
