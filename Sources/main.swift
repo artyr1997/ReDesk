@@ -1,7 +1,7 @@
 // ReDesk: the Re apps and a few quiet gauges on the desktop.
 // Corners: the apps as words (a click opens one). Top: the wallpapers, pictures and videos, as dots in a row
 // (wallpapers/Light or wallpapers/Dark, as the Mac's appearance is). Left edge: ReDesk's own desktops.
-// Bottom: a wave while sound plays. (The day's line is out for now.)
+// Top: the time. Bottom: a wave while sound plays (the two trade places, ⌃⌥↑ / ↓).
 // Tiling (optional): the Re apps' windows share the middle of the desk, between the gauges.
 // Keys: on the desk and in the Re apps ⌘ arrows move the focus between windows, ⌥← / ⌥→ step the
 // wallpapers, ⌥↑ / ⌥↓ the desktops, ⌘1…⌘6 pick an arrangement (CommandKeys); ⌘⇧T switches the Mac
@@ -3197,6 +3197,128 @@ final class DayView: DeskView {
     }
 }
 
+/// The time at the top of the desk, between the screen's top and FILE and SURF: its figures one to a step,
+/// as the corner words' letters, with a diamond between the hours and the minutes that breathes with the
+/// seconds. Out from them both ways a faint line, the hour, a small diamond on it at the minute (the left end
+/// the hour's start, the right its end). A figure that changes leaves upwards fading as the new one rises into
+/// its place, as the desk's pieces move. Traded with the wave (⌃⌥↑ / ↓): at the foot while the wave is up.
+final class TimeView: DeskView {
+    /// the figures shown, and those before them while they turn
+    private var shown = ""
+    private var before = ""
+    private var turnedAt: CFTimeInterval = 0
+    private let turnFor: CFTimeInterval = 0.7
+    private var seconds: Timer?
+    private var frames: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        shown = Self.figures()
+        // a moment after each second turns
+        let next = ceil(Date().timeIntervalSinceReferenceDate) + 0.02
+        let t = Timer(fire: Date(timeIntervalSinceReferenceDate: next), interval: 1, repeats: true) { [weak self] _ in self?.second() }
+        RunLoop.main.add(t, forMode: .common)
+        seconds = t
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// hours and minutes as the Mac tells them (24 hours, or 12 without am / pm)
+    private static func figures() -> String {
+        let twelve = (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
+        let f = DateFormatter()
+        f.dateFormat = twelve ? "h:mm" : "HH:mm"
+        return f.string(from: Date())
+    }
+
+    private func second() {
+        let now = Self.figures()
+        if now != shown {
+            before = shown
+            shown = now
+            turnedAt = CACurrentMediaTime()
+            if frames == nil {
+                frames = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                    guard let self else { return }
+                    self.needsDisplay = true
+                    if CACurrentMediaTime() - self.turnedAt > self.turnFor { self.frames?.invalidate(); self.frames = nil }
+                }
+            }
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let mid = bounds.midY
+        let cells = shown.count
+        let width = CGFloat(cells) * letterStep
+        let left = bounds.midX - width / 2
+        let calendar = Calendar.current
+        let now = Date()
+        let second = CGFloat(calendar.component(.second, from: now))
+
+        // the hour: a faint line out from the figures both ways, the minute's diamond on it
+        let gap: CGFloat = 18
+        let lineLeft = NSRect(x: 0, y: mid - 0.75, width: max(0, left - gap), height: 1.5)
+        let lineRight = NSRect(x: left + width + gap, y: mid - 0.75, width: max(0, bounds.width - left - width - gap), height: 1.5)
+        faint.setFill()
+        lineLeft.fill()
+        lineRight.fill()
+        let minute = CGFloat(calendar.component(.minute, from: now)) + second / 60
+        let share = minute / 60
+        // along both lines as one, the figures skipped
+        let length = lineLeft.width + lineRight.width
+        var at = share * length
+        at = at <= lineLeft.width ? lineLeft.minX + at : lineRight.minX + (at - lineLeft.width)
+        let small: CGFloat = 4
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: at, y: mid + small))
+        path.line(to: NSPoint(x: at + small, y: mid))
+        path.line(to: NSPoint(x: at, y: mid - small))
+        path.line(to: NSPoint(x: at - small, y: mid))
+        path.close()
+        strong.setFill()
+        path.fill()
+
+        // the figures, one to a step; the colon a diamond breathing with the seconds
+        let t = min(1, (CACurrentMediaTime() - turnedAt) / turnFor)
+        let out = CGFloat(min(1, t / 0.35)), come = CGFloat(max(0, (t - 0.25) / 0.75))
+        let rise: CGFloat = 8
+        // easeIn going, a soft settle coming (as the desk's pieces)
+        let goEase = out * out
+        let comeEase = 1 - pow(1 - come, 3)
+        let shownArr = Array(shown), beforeArr = Array(before)
+        for i in 0..<cells {
+            let cx = left + (CGFloat(i) + 0.5) * letterStep
+            let ch = shownArr[i]
+            if ch == ":" {
+                let breath = 0.35 + 0.6 * (0.5 + 0.5 * cos(2 * .pi * Double(second) / 2))
+                drawDiamond(at: NSPoint(x: cx, y: mid), color: ink(0.5 * CGFloat(breath)))
+                continue
+            }
+            let old: Character? = before.count == cells ? beforeArr[i] : nil
+            let turning = t < 1 && old != nil && old != ch
+            if turning, let old {
+                draw(old, cx, mid + rise * goEase, 0.5 * (1 - goEase))
+                draw(ch, cx, mid - rise * (1 - comeEase), 0.5 * comeEase)
+            } else {
+                draw(ch, cx, mid, 0.5)
+            }
+        }
+    }
+
+    private func draw(_ c: Character, _ x: CGFloat, _ y: CGFloat, _ alpha: CGFloat) {
+        guard alpha > 0.005 else { return }
+        let text = NSAttributedString(string: String(c), attributes: [.font: letterFont, .foregroundColor: ink(alpha)])
+        let size = text.size()
+        text.draw(at: NSPoint(x: x - size.width / 2, y: y - size.height / 2))
+    }
+
+    override func menuItems() -> [NSMenuItem] {
+        [NSMenuItem(title: DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .short), action: nil, keyEquivalent: "")]
+    }
+}
+
 // ── desktops: ReDesk's own, one above another ──
 
 /// The window number (CGWindowID) behind an Accessibility window: it stays the same while the window is out
@@ -5292,6 +5414,13 @@ final class Desk: NSObject, NSApplicationDelegate {
         }
         waveWindow.ignoresMouseEvents = true
         windows.append(waveWindow)
+        // the time at the top, where the wave is not (they trade, ⌃⌥↑ / ↓); only to look at
+        let timeWindow = DeskWindow(view: TimeView(frame: .zero)) { l in
+            let width = l.area.width * 0.36
+            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
+        }
+        timeWindow.ignoresMouseEvents = true
+        windows.append(timeWindow)
 
         layout()
         NotificationCenter.default.addObserver(
