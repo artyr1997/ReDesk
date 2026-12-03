@@ -181,7 +181,7 @@ private let japaneseWords: [String: String] = [
     "next arrangement": "次の配置",
     "the window becomes the main one": "このウィンドウをメインに",
     "pin the window to its place": "ウィンドウをその場に固定",
-    "the desktops and the wallpapers: left / right": "デスクトップと壁紙：左 / 右",
+    "the desktops and the wallpapers (in an app, its side pieces): left / right": "デスクトップと壁紙（アプリでは横の部品）：左 / 右",
     "the wave (in an app, its title): top / foot": "波（アプリではタイトル）：上 / 下",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",
     "Drawing": "絵",

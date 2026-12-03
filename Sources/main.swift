@@ -132,6 +132,8 @@ enum WidgetSwap {
     static func move(_ way: CornerSwap.Way) {
         switch way {
         case .left, .right:
+            // a Re app's window in front: its own side pieces trade sides
+            if CornerSwap.tellApp("sides", way) { return }
             // the piece under the pointer goes that way; with none, whichever is on the other side comes
             let hovered = pointedAt()
             let wantsLeft = way == .left
@@ -1173,7 +1175,7 @@ enum DeskKey: String, CaseIterable {
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
-        case .pieceLeft, .pieceRight: "the desktops and the wallpapers: left / right"
+        case .pieceLeft, .pieceRight: "the desktops and the wallpapers (in an app, its side pieces): left / right"
         case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
         }
     }
