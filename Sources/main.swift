@@ -1,7 +1,7 @@
 // ReDesk: the Re apps and a few quiet gauges on the desktop.
 // Corners: the apps as words (a click opens one). Top: the wallpapers, pictures and videos, as dots in a row
 // (wallpapers/Light or wallpapers/Dark, as the Mac's appearance is). Left edge: ReDesk's own desktops.
-// Bottom: a wave while sound plays (⌃⌥↑ / ↓ to the top). (The time at the top is out for now.)
+// Top: the time. Bottom: a wave while sound plays (the two trade places, ⌃⌥↑ / ↓).
 // Tiling (optional): the Re apps' windows share the middle of the desk, between the gauges.
 // Keys: on the desk and in the Re apps ⌘ arrows move the focus between windows, ⌥← / ⌥→ step the
 // wallpapers, ⌥↑ / ⌥↓ the desktops, ⌘1…⌘6 pick an arrangement (CommandKeys); ⌘⇧T switches the Mac
@@ -5342,8 +5342,8 @@ final class Desk: NSObject, NSApplicationDelegate {
         LidLight.shared.stop()
     }
 
-    /// the time at the top: out for now
-    static let showTime = false
+    /// the time at the top
+    static let showTime = true
     private let wallpapers = WallpaperView()
     private let day = DayView()
     private let wave = WaveView()
@@ -5386,7 +5386,7 @@ final class Desk: NSObject, NSApplicationDelegate {
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
         }
         timeWindow.ignoresMouseEvents = true
-        // the time is put away for now: made, not shown
+        // the time (Desk.showTime)
         if Self.showTime { windows.append(timeWindow) }
 
         layout()
