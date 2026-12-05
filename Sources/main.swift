@@ -1138,6 +1138,7 @@ enum DeskKey: String, CaseIterable {
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
+    case rename1, rename2, rename3, rename4
 
     /// its line in the popup
     var title: String {
@@ -1178,6 +1179,7 @@ enum DeskKey: String, CaseIterable {
         case .openNote: "ReNote"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers (in an app, its side pieces): left / right"
         case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
+        case .rename1, .rename2, .rename3, .rename4: "the button in that corner renamed (four characters)"
         }
     }
 
@@ -1257,6 +1259,11 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
         case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
         case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
+        // ⌃⌥ and a corner's number: 1 top left, 2 top right, 3 bottom left, 4 bottom right
+        case .rename1: return Shortcut(key: kVK_ANSI_1, flags: ctrlAlt)
+        case .rename2: return Shortcut(key: kVK_ANSI_2, flags: ctrlAlt)
+        case .rename3: return Shortcut(key: kVK_ANSI_3, flags: ctrlAlt)
+        case .rename4: return Shortcut(key: kVK_ANSI_4, flags: ctrlAlt)
         }
     }
 
@@ -1344,6 +1351,10 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: WidgetSwap.move(.right)
         case .pieceUp: WidgetSwap.move(.up)
         case .pieceDown: WidgetSwap.move(.down)
+        case .rename1: DeskWords.renameAt(0)
+        case .rename2: DeskWords.renameAt(1)
+        case .rename3: DeskWords.renameAt(2)
+        case .rename4: DeskWords.renameAt(3)
         }
     }
 }
