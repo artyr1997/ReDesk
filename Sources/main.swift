@@ -24,7 +24,7 @@ struct Corner {
     /// its word in English: FILE, SURF…
     let name: String
     /// its word on the desk, in the desk's language
-    var word: String { Flap.text(tr(name), seed: name) }
+    var word: String { DeskWords.own(name) ?? name }
     let app: String
     let bundle: String
     /// where it stands as it comes
@@ -1130,7 +1130,7 @@ enum Settable: Equatable {
 
 /// The desk's own keys, each one a thing it does: as they come, or as set in the keys' popup (⌘/), kept.
 enum DeskKey: String, CaseIterable {
-    case settings, keys, guide, dashboard, lock, appearance, language, stillWallpaper, blurWallpaper
+    case settings, keys, guide, dashboard, lock, appearance, stillWallpaper, blurWallpaper
     case plusMarks, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
@@ -1148,7 +1148,6 @@ enum DeskKey: String, CaseIterable {
         case .dashboard: "the dashboard: the Mac now"
         case .lock: "lock screen"
         case .appearance: "light / dark"
-        case .language: "English / 日本語"
         case .stillWallpaper: "video wallpaper still / moving"
         case .blurWallpaper: "blur the wallpaper on / off"
         case .plusMarks: "plus marks on / off"
@@ -1209,7 +1208,6 @@ enum DeskKey: String, CaseIterable {
         case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: ctrlAlt)
         case .lock: return Shortcut(key: kVK_ANSI_L, flags: cmd)
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
-        case .language: return Shortcut(key: kVK_ANSI_J, flags: cmd)
         case .stillWallpaper: return Shortcut(key: kVK_ANSI_M, flags: cmdShift)
         case .blurWallpaper: return Shortcut(key: kVK_ANSI_B, flags: cmdShift)
         case .plusMarks: return Shortcut(key: kVK_ANSI_Equal, flags: cmd)
@@ -1301,7 +1299,6 @@ enum DeskKey: String, CaseIterable {
         case .dashboard: SettingsPopup.shared.close(); KeysPopup.shared.close(); GuidePopup.shared.close(); DashboardPopup.shared.toggle()
         case .lock: LockScreen.shared.show()
         case .appearance: Appearance.toggle()
-        case .language: Language.toggle()
         case .stillWallpaper: LiveWallpaper.shared.frozen.toggle(); CommandKeys.refreshSettings()
         case .blurWallpaper: WallpaperBlur.on.toggle(); CommandKeys.refreshSettings()
         case .plusMarks: PlusMarks.on.toggle(); CommandKeys.refreshSettings()
@@ -1352,7 +1349,7 @@ enum DeskKey: String, CaseIterable {
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌘J English / 日本語, ⌘= plus marks, ⌘- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌘= plus marks, ⌘- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -1502,7 +1499,8 @@ enum CommandKeys {
     }
 
     private static func action(for event: CGEvent) -> (() -> Void)? {
-        if recording { return nil }
+        // a key being set, or a corner word typed: the keys are theirs
+        if recording || DeskWords.renaming { return nil }
         let flags = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
         let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
         // the desk's own keys, as kept (set in the popup or as they came)
@@ -2935,6 +2933,15 @@ final class WordView: DeskView {
         hovered = false
     }
     override func mouseDown(with event: NSEvent) { open(corner) }
+    /// a right click: the word typed anew, four characters in any language
+    override func rightMouseDown(with event: NSEvent) { DeskWords.rename(self) }
+
+    /// what is being typed for it: in its place, the places still to fill dotted
+    var editing: String? { didSet { needsDisplay = true } }
+    private var letters: String {
+        guard let editing else { return corner.word }
+        return editing + String(repeating: "·", count: max(0, 4 - editing.count))
+    }
 
     override func menuItems() -> [NSMenuItem] {
         let item = NSMenuItem(title: "Open \(corner.app)", action: #selector(openApp), keyEquivalent: "")
@@ -2949,9 +2956,9 @@ final class WordView: DeskView {
         let inFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == corner.bundle
         let attributes: [NSAttributedString.Key: Any] = [
             .font: letterFont,
-            .foregroundColor: ink(hovered || inFront ? 0.95 : 0.5),
+            .foregroundColor: ink(hovered || inFront || editing != nil ? 0.95 : 0.5),
         ]
-        for (i, letter) in corner.word.enumerated() {
+        for (i, letter) in letters.enumerated() {
             let text = NSAttributedString(string: String(letter), attributes: attributes)
             let size = text.size()
             let y = bounds.maxY - CGFloat(i + 1) * letterStep + (letterStep - size.height) / 2
@@ -3824,7 +3831,7 @@ final class DeskWindow: NSWindow {
         contentView = view
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { DeskWords.renaming }
     override var canBecomeMain: Bool { false }
 
     func place(on screen: NSScreen) {
@@ -5022,8 +5029,6 @@ final class SettingsPopup: Popup {
                 }
             },
         ]
-        let languages = Language.allCases
-        desk.append(choiceRow("Language", languages.map(\.title), languages.firstIndex(of: Language.current) ?? 0) { Language.current = languages[$0] })
         section("Desk", desk)
 
         var wallpaper: [NSView] = []
@@ -5400,6 +5405,11 @@ final class Desk: NSObject, NSApplicationDelegate {
             self?.placePieces()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(languageChanged), name: Language.changed, object: nil)
+        // a corner word typed anew (a right click on it): its column as long as it, written again
+        NotificationCenter.default.addObserver(forName: DeskWords.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.layout()
+            self?.redrawWords()
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(tick), name: NSWorkspace.didWakeNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(

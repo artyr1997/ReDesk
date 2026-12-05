@@ -75,7 +75,6 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌃⌥D | the dashboard |
 | ⌘L | lock screen |
 | ⇧⌘T | light / dark |
-| ⌘J | English / 日本語 |
 | ⇧⌘M | video wallpaper still / moving |
 | ⇧⌘B | blur the wallpaper |
 | F / S / T / N | ReFile / ReSurf / ReTerm / ReNote, with the desk in front |
@@ -97,6 +96,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌃⌥F | the focus: the window / the desk |
 | fn ← → / fn ↑ ↓ | spacing, across / down |
 | fn A + arrows | the same in every app |
+| right click on a word | its word typed anew: four characters, any language (corner words, and the apps' side buttons) |
 | ⌃ 1…4 + arrow | the side button in corner 1–4 (1 ↖ 2 ↗ 3 ↙ 4 ↘; desk or app in front) to the next corner |
 | ⌃⌥ ← / → | desktops and wallpapers trade sides (in an app, its side pieces) |
 | ⌃⌥ ↑ / ↓ | the wave (in an app, its title) to the top / foot |

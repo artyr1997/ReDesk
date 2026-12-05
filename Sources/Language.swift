@@ -9,8 +9,9 @@ enum Language: String, CaseIterable {
     /// said in ReDesk when the language changes
     static let changed = Notification.Name("ReDeskLanguageChanged")
 
+    /// English only now: the words one wants instead are typed on the buttons themselves (a right click)
     static var current: Language {
-        get { Language(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .english }
+        get { .english }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: key)
             share()
