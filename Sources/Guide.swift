@@ -19,7 +19,8 @@ final class GuidePopup: Popup {
         var parts: [(String, String)] = []
         let keys: () -> [(String, String)]
         let period: Double
-        let scene: (Pen) -> Void
+        /// none: the words alone, in the middle of the page
+        let scene: ((Pen) -> Void)?
         /// buttons opening a pane of System Settings (or a page): its name, its address
         var open: [(String, String)] = []
     }
@@ -53,7 +54,7 @@ final class GuidePopup: Popup {
         Slide(title: "Your own layouts",
               words: "Cut a place in two, take one out, pull the lines. Nine at most, each on ⌘ and its number.",
               parts: [("A", "a place: double click, V, H"), ("B", "a line: drag it"), ("C", "the layouts")],
-              keys: { [(key(.layouts), "the layouts"), ("V  H", "cut it"), ("⌫", "take it out"), ("N  R", "new · rename"), ("↩", "use it")] },
+              keys: { [] },
               period: 8, scene: GuideScenes.constructor),
         Slide(title: "Move and resize",
               words: "The focus to the nearest window, trade places with it, or pull the edge between.",
@@ -107,12 +108,9 @@ final class GuidePopup: Popup {
         Slide(title: "The lock screen",
               words: "Behind your wallpaper. UNLOCK, then your Mac's own password.",
               keys: { [(key(.lock), "lock")] }, period: 6, scene: GuideScenes.lock),
-        Slide(title: "Come back any time",
-              words: "This guide opens again whenever you like, from the desk or any Re app.",
-              keys: { [(key(.guide), "this guide")] }, period: 4, scene: GuideScenes.again),
         Slide(title: "Support re: space",
               words: "Made by one person, slowly and with care. A coffee keeps the apps growing.",
-              keys: { [("ko-fi.com/artursavytskyi", "")] }, period: 4, scene: GuideScenes.coffee,
+              keys: { [] }, period: 4, scene: nil,
               open: [("Donate on Ko-fi", donateURL.absoluteString)]),
     ]
 
@@ -190,11 +188,13 @@ final class GuidePopup: Popup {
 
 /// One page, drawn whole: at the top a tick for each page (as the wallpapers' dashes), this one longer; on the
 /// left its number, title, words, its parts and its keys, close together around the middle; on the right the
-/// drawing, looping; at the foot the page's number between thin lines, the keys to go on, BACK and NEXT.
+/// drawing, looping (its words level with its top); at the foot, on the right, BACK and NEXT.
 final class GuideSheet: NSView {
     private weak var popup: GuidePopup?
     private let index: Int
     private var slide: GuidePopup.Slide { GuidePopup.slides[index] }
+    /// a page without a drawing: its words in the middle, each line centred
+    private var centred: Bool { slide.scene == nil }
     private var timer: Timer?
     private var began = CACurrentMediaTime()
     /// --render-popups: the drawings as they are this many seconds in
@@ -240,9 +240,10 @@ final class GuideSheet: NSView {
         return size
     }
 
-    private func wrap(_ s: String, _ font: NSFont, _ alpha: CGFloat, x: CGFloat, width: CGFloat, top: CGFloat, spacing: CGFloat = 6, kern: CGFloat = 0) -> CGFloat {
+    private func wrap(_ s: String, _ font: NSFont, _ alpha: CGFloat, x: CGFloat, width: CGFloat, top: CGFloat, spacing: CGFloat = 6, kern: CGFloat = 0, centre: Bool = false) -> CGFloat {
         let p = NSMutableParagraphStyle()
         p.lineSpacing = spacing
+        if centre { p.alignment = .center }
         let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: ink(alpha), .paragraphStyle: p, .kern: kern])
         let h = ceil(a.boundingRect(with: NSSize(width: max(width, 10), height: 2000), options: [.usesLineFragmentOrigin]).height)
         a.draw(with: NSRect(x: x, y: top - h, width: max(width, 10), height: h), options: [.usesLineFragmentOrigin])
@@ -281,13 +282,18 @@ final class GuideSheet: NSView {
     /// its number, title and words (and buttons opening something)
     private func drawTitle(_ r: NSRect) -> CGFloat {
         var y = r.maxY - 16
-        write(String(format: "%02d", index + 1), Popup.noto(12), 0.45, kern: 3, at: NSPoint(x: r.minX, y: y))
+        let width = min(r.width, 420)
+        let left = centred ? r.midX - width / 2 : r.minX
+        let number = String(format: "%02d", index + 1)
+        let nw = centred ? NSAttributedString(string: number, attributes: [.font: Popup.noto(12), .kern: 3]).size().width : 0
+        write(number, Popup.noto(12), 0.45, kern: 3, at: NSPoint(x: centred ? r.midX - nw / 2 : r.minX, y: y))
         y -= 14
-        y -= wrap(slide.title, Popup.kurale(26), 0.95, x: r.minX, width: min(r.width, 420), top: y, spacing: 2) + 14
-        y -= wrap(slide.words, Popup.kurale(15), 0.72, x: r.minX, width: min(r.width, 420), top: y, spacing: 6)
+        y -= wrap(slide.title, Popup.kurale(26), 0.95, x: left, width: width, top: y, spacing: 2, centre: centred) + 14
+        y -= wrap(slide.words, Popup.kurale(15), 0.72, x: left, width: width, top: y, spacing: 6, centre: centred)
         guard !slide.open.isEmpty else { return y }
         y -= 24
-        var x = r.minX
+        let buttons = slide.open.map { NSAttributedString(string: $0.0.uppercased(), attributes: [.font: Popup.noto(12), .kern: 2.6]).size().width + 40 }
+        var x = centred ? r.midX - (buttons.reduce(0, +) + 14 * CGFloat(buttons.count - 1)) / 2 : r.minX
         for (name, address) in slide.open {
             let a = NSAttributedString(string: name.uppercased(), attributes: [.font: Popup.noto(12), .foregroundColor: ink(0.95), .kern: 2.6])
             let s = a.size()
@@ -319,6 +325,7 @@ final class GuideSheet: NSView {
 
     /// its keys, a keycap each and what it does (under it, where there is no room beside)
     private func drawKeys(_ r: NSRect) -> CGFloat {
+        if slide.keys().isEmpty { return r.maxY }
         var y = caption("KEYS", r)
         for (keys, what) in slide.keys() {
             let k = keycap(keys, at: NSPoint(x: r.minX, y: y - 30))
@@ -341,15 +348,8 @@ final class GuideSheet: NSView {
         let count = GuidePopup.slides.count
 
 
-        // the foot: thin lines with the page's number between, the keys to go on, BACK and NEXT
+        // the foot: only BACK and NEXT, at the bottom right
         let footY: CGFloat = 14
-        let number = "\(index + 1)"
-        let ns = NSAttributedString(string: number, attributes: [.font: Popup.noto(13)]).size()
-        write(number, Popup.noto(13), 0.6, at: NSPoint(x: W / 2 - ns.width / 2, y: footY + 2))
-        ink(0.3).setFill()
-        NSRect(x: W * 0.3, y: footY + 10, width: W * 0.2 - ns.width / 2 - 16, height: 1).fill()
-        NSRect(x: W / 2 + ns.width / 2 + 16, y: footY + 10, width: W * 0.2 - ns.width / 2 - 16, height: 1).fill()
-        write("←  →  THE PAGES     ESC  CLOSES     \(GuidePopup.key(.guide))  THIS GUIDE", Popup.noto(11), 0.5, kern: 1.4, at: NSPoint(x: 0, y: footY + 3))
         let nextWord = index == count - 1 ? "BEGIN" : "NEXT"
         let nextSize = write(nextWord, Popup.noto(13), 1, kern: 3.2, at: NSPoint(x: W, y: footY + 2), right: true)
         hits.append((NSRect(x: W - nextSize.width - 6, y: footY - 4, width: nextSize.width + 12, height: 26), { [weak self] in self?.popup?.step(1) }))
@@ -379,7 +379,12 @@ final class GuideSheet: NSView {
         let t = Self.still.map { CGFloat($0.truncatingRemainder(dividingBy: slide.period)) }
             ?? CGFloat((CACurrentMediaTime() - began).truncatingRemainder(dividingBy: slide.period))
         let room = NSRect(x: 0, y: footY + 40, width: W, height: topY - 24 - footY - 40)
-        let column = NSRect(x: 48, y: room.minY, width: W * 0.34 - 72, height: room.height)
+        let area = NSRect(x: W * 0.34, y: room.minY, width: W * 0.66, height: room.height).insetBy(dx: 28, dy: 12)
+        var w = area.width, h = w * 9 / 16
+        if h > area.height { h = area.height; w = h * 16 / 9 }
+        let box = NSRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+        let column = centred ? NSRect(x: W / 2 - 240, y: room.minY, width: 480, height: room.height)
+                             : NSRect(x: 48, y: room.minY, width: W * 0.34 - 72, height: room.height)
         let gap: CGFloat = 36
         func lay(_ top: CGFloat) -> CGFloat {
             var y = top
@@ -388,27 +393,27 @@ final class GuideSheet: NSView {
             y = drawKeys(NSRect(x: column.minX, y: room.minY, width: column.width, height: y - room.minY))
             return top - y
         }
-        // measured first, drawn nowhere
-        let kept = hits
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: .zero).setClip()
-        let tall = lay(room.maxY)
-        NSGraphicsContext.restoreGraphicsState()
-        hits = kept
-        _ = lay(min(room.maxY, room.midY + tall / 2))
-
-        let area = NSRect(x: W * 0.34, y: room.minY, width: W * 0.66, height: room.height).insetBy(dx: 28, dy: 12)
-        var w = area.width, h = w * 9 / 16
-        if h > area.height { h = area.height; w = h * 16 / 9 }
-        let box = NSRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: box).addClip()
-        let transform = NSAffineTransform()
-        transform.translateX(by: box.minX, yBy: box.minY)
-        transform.scale(by: box.width / Pen.size.width)
-        transform.concat()
-        slide.scene(Pen(t: t))
-        NSGraphicsContext.restoreGraphicsState()
+        if let scene = slide.scene {
+            // the words begin level with the drawing's top
+            _ = lay(box.maxY + 2)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: box).addClip()
+            let transform = NSAffineTransform()
+            transform.translateX(by: box.minX, yBy: box.minY)
+            transform.scale(by: box.width / Pen.size.width)
+            transform.concat()
+            scene(Pen(t: t))
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            // measured first, drawn nowhere, then in the middle
+            let kept = hits
+            let scratch = NSImage(size: NSSize(width: 1, height: 1))
+            scratch.lockFocus()
+            let tall = lay(room.maxY)
+            scratch.unlockFocus()
+            hits = kept
+            _ = lay(room.midY + tall / 2)
+        }
         window?.invalidateCursorRects(for: self)
     }
 
@@ -1144,39 +1149,5 @@ enum GuideScenes {
             for i in 0 ..< n { p.diamond(NSPoint(x: r.midX - 105 + CGFloat(i) * 30, y: r.midY), 12, 0.9 * asking) }
         }
         p.cursor(mix(NSPoint(x: S.S.midX + 260, y: S.S.midY - 200), NSPoint(x: S.S.midX + 4, y: S.S.midY + 10), ramp(t, 0.3, 1.2)), click: press(t, 1.3, 0.2))
-    }
-
-    static func again(_ p: Pen) {
-        let t = p.t
-        p.turn(NSPoint(x: 800, y: 450), 220, 0.25)
-        p.key("⌘", NSPoint(x: 730, y: 450), down: press(t, 1.0, 0.6), size: 40)
-        p.key("G", NSPoint(x: 870, y: 450), down: press(t, 1.0, 0.6), size: 40)
-    }
-
-    static func coffee(_ p: Pen) {
-        let t = p.t
-        // a cup, its handle, its saucer, and the steam rising
-        let cup = NSBezierPath()
-        cup.move(to: NSPoint(x: 660, y: 520))
-        cup.line(to: NSPoint(x: 940, y: 520))
-        cup.curve(to: NSPoint(x: 800, y: 300), controlPoint1: NSPoint(x: 940, y: 380), controlPoint2: NSPoint(x: 880, y: 300))
-        cup.curve(to: NSPoint(x: 660, y: 520), controlPoint1: NSPoint(x: 720, y: 300), controlPoint2: NSPoint(x: 660, y: 380))
-        p.stroke(cup, 0.85, 3)
-        let handle = NSBezierPath()
-        handle.appendArc(withCenter: NSPoint(x: 945, y: 440), radius: 46, startAngle: 100, endAngle: -100, clockwise: true)
-        p.stroke(handle, 0.85, 3)
-        p.stroke(NSBezierPath(ovalIn: NSRect(x: 600, y: 252, width: 400, height: 46)), 0.5, 2)
-        for i in 0 ..< 3 {
-            let x0 = 740 + CGFloat(i) * 60
-            let s = NSBezierPath()
-            let phase = t * 2 * .pi / 4 + CGFloat(i)
-            var y: CGFloat = 550
-            s.move(to: NSPoint(x: x0 + 12 * sin(phase), y: y))
-            while y < 720 {
-                y += 6
-                s.line(to: NSPoint(x: x0 + 12 * sin(phase + (y - 550) / 30), y: y))
-            }
-            p.stroke(s, 0.45, 2)
-        }
     }
 }
