@@ -22,8 +22,6 @@ final class GuidePopup: Popup {
         let scene: (Pen) -> Void
         /// buttons opening a pane of System Settings (or a page): its name, its address
         var open: [(String, String)] = []
-        /// drawn from above at an angle (else straight on, as the cup)
-        var iso = true
     }
 
     static func key(_ k: DeskKey) -> String { k.shortcut.text }
@@ -111,11 +109,11 @@ final class GuidePopup: Popup {
               keys: { [(key(.lock), "lock")] }, period: 6, scene: GuideScenes.lock),
         Slide(title: "Come back any time",
               words: "This guide opens again whenever you like, from the desk or any Re app.",
-              keys: { [(key(.guide), "this guide")] }, period: 4, scene: GuideScenes.again, iso: false),
+              keys: { [(key(.guide), "this guide")] }, period: 4, scene: GuideScenes.again),
         Slide(title: "Support re: space",
               words: "Made by one person, slowly and with care. A coffee keeps the apps growing.",
               keys: { [("ko-fi.com/artursavytskyi", "")] }, period: 4, scene: GuideScenes.coffee,
-              open: [("Donate on Ko-fi", donateURL.absoluteString)], iso: false),
+              open: [("Donate on Ko-fi", donateURL.absoluteString)]),
     ]
 
     private(set) var index = 0
@@ -352,9 +350,7 @@ final class GuideSheet: NSView {
         transform.translateX(by: box.minX, yBy: box.minY)
         transform.scale(by: box.width / Pen.size.width)
         transform.concat()
-        let pen = Pen(t: t)
-        if slide.iso { pen.plane = Pen.iso(Sheet.S.insetBy(dx: -40, dy: -40), into: NSRect(x: 0, y: 90, width: 1600, height: 810)) }
-        slide.scene(pen)
+        slide.scene(Pen(t: t))
         NSGraphicsContext.restoreGraphicsState()
         window?.invalidateCursorRects(for: self)
     }
@@ -394,40 +390,6 @@ final class Pen {
     let t: CGFloat
     init(t: CGFloat) { self.t = t }
 
-    /// the sheet's plane as seen from above at an angle: turned 22.5° and laid down (its depth at 0.6), fitted
-    /// in the sheet over the keys' row. What lies on it (the desk, the windows, their words) is drawn through
-    /// it; what stands up (the keys, the parts' letters, the pointer) is drawn upright, where it points to.
-    var plane = AffineTransform()
-    /// drawing on the plane (else upright, as on the page)
-    private var flat = true
-
-    static func iso(_ fit: NSRect, into target: NSRect) -> AffineTransform {
-        let a: CGFloat = .pi / 8, k: CGFloat = 0.6
-        let c = cos(a), s = sin(a)
-        func base(_ p: NSPoint) -> NSPoint { NSPoint(x: p.x * c - p.y * s, y: k * (p.x * s + p.y * c)) }
-        let pts = [NSPoint(x: fit.minX, y: fit.minY), NSPoint(x: fit.maxX, y: fit.minY), NSPoint(x: fit.minX, y: fit.maxY), NSPoint(x: fit.maxX, y: fit.maxY)].map(base)
-        let minX = pts.map(\.x).min()!, maxX = pts.map(\.x).max()!, minY = pts.map(\.y).min()!, maxY = pts.map(\.y).max()!
-        let scale = min(target.width / (maxX - minX), target.height / (maxY - minY))
-        let tx = target.midX - scale * (minX + maxX) / 2, ty = target.midY - scale * (minY + maxY) / 2
-        return AffineTransform(m11: scale * c, m12: scale * k * s, m21: -scale * s, m22: scale * k * c, tX: tx, tY: ty)
-    }
-
-    /// where a point of the plane is on the page
-    func proj(_ p: NSPoint) -> NSPoint { flat ? plane.transform(p) : p }
-
-    /// drawn upright, as on the page
-    func upright(_ draw: () -> Void) {
-        let was = flat
-        flat = false
-        draw()
-        flat = was
-    }
-
-    private func onPlane(_ path: NSBezierPath) -> NSBezierPath {
-        if flat { path.transform(using: plane) }
-        return path
-    }
-
     func ink(_ a: CGFloat) -> NSColor { NSColor(white: 1, alpha: max(0, min(1, a))) }
 
     func stroke(_ path: NSBezierPath, _ alpha: CGFloat = 0.8, _ width: CGFloat = 2, dash: [CGFloat]? = nil) {
@@ -436,7 +398,7 @@ final class Pen {
         path.lineJoinStyle = .round
         if let dash { path.setLineDash(dash, count: dash.count, phase: 0) }
         ink(alpha).setStroke()
-        onPlane(path).stroke()
+        path.stroke()
     }
 
     func line(_ a: NSPoint, _ b: NSPoint, _ alpha: CGFloat = 0.8, _ width: CGFloat = 2, dash: [CGFloat]? = nil) {
@@ -452,31 +414,12 @@ final class Pen {
 
     func fill(_ r: NSRect, _ alpha: CGFloat) {
         ink(alpha).setFill()
-        onPlane(NSBezierPath(rect: r)).fill()
+        r.fill()
     }
 
     func shade(_ r: NSRect, _ alpha: CGFloat) {
         NSColor(white: 0, alpha: max(0, alpha)).setFill()
-        onPlane(NSBezierPath(rect: r)).fill()
-    }
-
-    /// a slab's sides under `r` on the plane (the two that face us), `depth` down the page
-    func slab(_ r: NSRect, depth: CGFloat, _ alpha: CGFloat) {
-        guard flat, alpha > 0.01 else { return }
-        let a = plane.transform(NSPoint(x: r.minX, y: r.minY)), b = plane.transform(NSPoint(x: r.maxX, y: r.minY))
-        let d = plane.transform(NSPoint(x: r.minX, y: r.maxY))
-        let down = { (p: NSPoint) in NSPoint(x: p.x, y: p.y - depth) }
-        let sides = NSBezierPath()
-        sides.move(to: d); sides.line(to: down(d)); sides.line(to: down(a)); sides.line(to: down(b)); sides.line(to: b)
-        sides.line(to: a); sides.close()
-        NSColor(white: 0, alpha: 0.3 * alpha).setFill()
-        sides.fill()
-        upright {
-            let edges = NSBezierPath()
-            edges.move(to: d); edges.line(to: down(d)); edges.line(to: down(a)); edges.line(to: down(b)); edges.line(to: b)
-            edges.move(to: a); edges.line(to: down(a))
-            stroke(edges, 0.55 * alpha, 1.5)
-        }
+        r.fill()
     }
 
     func plus(_ r: NSRect, arm: CGFloat = 10, _ alpha: CGFloat = 0.7, _ width: CGFloat = 2) {
@@ -491,7 +434,7 @@ final class Pen {
         let p = NSBezierPath()
         p.move(to: NSPoint(x: c.x, y: c.y + r)); p.line(to: NSPoint(x: c.x + r, y: c.y))
         p.line(to: NSPoint(x: c.x, y: c.y - r)); p.line(to: NSPoint(x: c.x - r, y: c.y)); p.close()
-        if filled { ink(alpha).setFill(); onPlane(p).fill() } else { stroke(p, alpha, 1.5) }
+        if filled { ink(alpha).setFill(); p.fill() } else { stroke(p, alpha, 1.5) }
     }
 
     func circle(_ c: NSPoint, _ r: CGFloat, _ alpha: CGFloat, _ width: CGFloat = 1.5) {
@@ -500,7 +443,6 @@ final class Pen {
 
     /// the screen: a faint frame, a + at each corner
     func screen(_ r: NSRect, _ alpha: CGFloat = 1) {
-        slab(r, depth: 16, 0.6 * alpha)
         box(r, 0.28 * alpha, 2)
         plus(r, arm: 14, 0.55 * alpha, 2)
     }
@@ -508,7 +450,6 @@ final class Pen {
     /// a Re app's window: its glass, its line, a + at each corner; the focused one's diamond in its top left
     func window(_ r: NSRect, _ alpha: CGFloat = 1, focused: Bool = false, title: Bool = true) {
         guard alpha > 0.01, r.width > 1, r.height > 1 else { return }
-        slab(r, depth: 8, alpha)
         shade(r, 0.22 * alpha)
         box(r, 0.75 * alpha, 2.5)
         plus(r, arm: 9, 0.6 * alpha, 2)
@@ -517,25 +458,13 @@ final class Pen {
     }
 
     func text(_ s: String, _ c: NSPoint, _ size: CGFloat, _ alpha: CGFloat, kern: CGFloat = 0, color: NSColor? = nil) {
-        // on the plane a little bigger: laid down it reads smaller
-        let size = flat && plane != AffineTransform() ? size * 1.45 : size
         let a = NSAttributedString(string: s, attributes: [.font: Popup.noto(size), .foregroundColor: color ?? ink(alpha), .kern: kern])
         let z = a.size()
-        if flat {
-            // lying on the plane, as words printed on a part
-            NSGraphicsContext.saveGraphicsState()
-            let m = NSAffineTransform()
-            m.transformStruct = NSAffineTransformStruct(m11: plane.m11, m12: plane.m12, m21: plane.m21, m22: plane.m22, tX: plane.tX, tY: plane.tY)
-            m.concat()
-            a.draw(at: NSPoint(x: c.x - z.width / 2, y: c.y - z.height / 2))
-            NSGraphicsContext.restoreGraphicsState()
-        } else {
-            a.draw(at: NSPoint(x: c.x - z.width / 2, y: c.y - z.height / 2))
-        }
+        a.draw(at: NSPoint(x: c.x - z.width / 2, y: c.y - z.height / 2))
     }
 
     /// a word written down, letter under letter, from `top`
-    func word(_ s: String, top: NSPoint, size: CGFloat = 26, step: CGFloat = 50, _ alpha: CGFloat = 0.8) {
+    func word(_ s: String, top: NSPoint, size: CGFloat = 26, step: CGFloat = 38, _ alpha: CGFloat = 0.8) {
         for (i, ch) in s.enumerated() {
             text(String(ch), NSPoint(x: top.x, y: top.y - step * (CGFloat(i) + 0.5)), size, alpha)
         }
@@ -543,10 +472,6 @@ final class Pen {
 
     /// a key on the keyboard, pressed by `down` (0 … 1)
     func key(_ s: String, _ c: NSPoint, down: CGFloat = 0, size: CGFloat = 22) {
-        upright { keyUpright(s, c, down: down, size: size) }
-    }
-
-    private func keyUpright(_ s: String, _ c: NSPoint, down: CGFloat, size: CGFloat) {
         let a = NSAttributedString(string: s, attributes: [.font: Popup.noto(size), .kern: 1])
         let w = max(58, a.size().width + 30), h: CGFloat = 58
         let r = NSRect(x: c.x - w / 2, y: c.y - h / 2 - 5 * down, width: w, height: h)
@@ -561,13 +486,8 @@ final class Pen {
     }
 
     /// a part's letter in its black box, a dotted line from it to the part
-    func callout(_ s: String, at c0: NSPoint, to p0: NSPoint, _ alpha: CGFloat = 1) {
+    func callout(_ s: String, at c: NSPoint, to p: NSPoint, _ alpha: CGFloat = 1) {
         guard alpha > 0.01 else { return }
-        let c = proj(c0), p = proj(p0)
-        upright { calloutUpright(s, c, p, alpha) }
-    }
-
-    private func calloutUpright(_ s: String, _ c: NSPoint, _ p: NSPoint, _ alpha: CGFloat) {
         line(c, p, 0.55 * alpha, 1.5, dash: [2, 6])
         ink(0.7 * alpha).setFill()
         NSBezierPath(ovalIn: NSRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)).fill()
@@ -580,14 +500,8 @@ final class Pen {
     }
 
     /// the pointer, and a ring when it clicks (`click` 0 … 1); R beside it for a right click
-    func cursor(_ at0: NSPoint, click: CGFloat = 0, right: Bool = false) {
-        // its ring lies on the plane, the pointer stands over it
-        if click > 0.01 { circle(at0, 10 + 30 * click, 0.7 * (1 - click * 0.6), 2) }
-        let at = proj(at0)
-        upright { cursorUpright(at, right: right) }
-    }
-
-    private func cursorUpright(_ at: NSPoint, right: Bool) {
+    func cursor(_ at: NSPoint, click: CGFloat = 0, right: Bool = false) {
+        if click > 0.01 { circle(at, 10 + 30 * click, 0.7 * (1 - click * 0.6), 2) }
         let p = NSBezierPath()
         p.move(to: at)
         p.line(to: NSPoint(x: at.x, y: at.y - 34))
@@ -631,7 +545,7 @@ final class Pen {
             let k = max(0, 1 - abs(CGFloat(i) - on))
             let w = 16 + 18 * k
             ink((0.3 + 0.5 * k) * alpha).setFill()
-            onPlane(NSBezierPath(roundedRect: NSRect(x: c.x - w / 2, y: y - 1.5, width: w, height: 3), xRadius: 1.5, yRadius: 1.5)).fill()
+            NSBezierPath(roundedRect: NSRect(x: c.x - w / 2, y: y - 1.5, width: w, height: 3), xRadius: 1.5, yRadius: 1.5).fill()
         }
     }
 
@@ -655,7 +569,7 @@ final class Pen {
             let y = r.maxY - CGFloat(i) * gap - height
             guard y > r.minY else { break }
             ink(alpha).setFill()
-            onPlane(NSBezierPath(roundedRect: NSRect(x: r.minX, y: y, width: w, height: height), xRadius: height / 2, yRadius: height / 2)).fill()
+            NSBezierPath(roundedRect: NSRect(x: r.minX, y: y, width: w, height: height), xRadius: height / 2, yRadius: height / 2).fill()
         }
     }
 }
@@ -664,7 +578,7 @@ final class Pen {
 
 enum Sheet {
     static let S = NSRect(x: 80, y: 80, width: 1440, height: 770)
-    static let step: CGFloat = 50
+    static let step: CGFloat = 38
     static let leftX = S.minX + 80, rightX = S.maxX - 80
     static let tiles = NSRect(x: S.minX + 170, y: S.minY + 60, width: S.width - 340, height: S.height - 120)
     static let names = ["FILE", "SURF", "TERM", "NOTE"]
@@ -1013,7 +927,7 @@ enum GuideScenes {
                     buttonSize: CGFloat = 1, textSize: CGFloat = 1, lit: Int? = nil) {
         p.window(W, 1, focused: true, title: false)
         let colL = W.minX + 70, colR = W.maxX - 70
-        let step = 44 * buttonSize
+        let step = 34 * buttonSize
         for i in 0 ..< 4 {
             let x = xs?[i] ?? (i % 2 == 0 ? colL : colR)
             let word = words[i]
