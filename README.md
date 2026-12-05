@@ -23,7 +23,7 @@
 
 | Guide | Own keys |
 | --- | --- |
-| ![The guide, a slide for each thing the desk does](docs/guide.jpg) | ![Every key of every Re app, each one settable](docs/keys.jpg) |
+| ![The guide, a drawn page for each thing the desk does](docs/guide.jpg) | ![Every key of every Re app, each one settable](docs/keys.jpg) |
 
 | Lock screen |
 | --- |
@@ -43,7 +43,7 @@
 - **Focus**: ⌃⌥F: from the window to the desk, and back.
 - **Lock screen**: A quiet lock screen: UNLOCK, and the password as diamonds.
 - **Own keys**: Every key of every app can be your own (⌘/).
-- **Guide**: A slide for each of these, when it starts and with ⌘G.
+- **Guide**: As the sheet in a box with something to put together: a page for each of these, drawn in thin lines and moving, its parts lettered and its keys pressed; when it starts and with ⌘G.
 
 ## Part of re: space
 

@@ -5840,6 +5840,7 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-popups"), at + 1 < Co
     }
     render(SettingsPopup.shared, "settings\(suffix).png")
     render(KeysPopup.shared, "keys\(suffix).png")
+    GuideSheet.still = Double(ProcessInfo.processInfo.environment["GUIDE_AT"] ?? "") ?? 2.6
     GuidePopup.shared.render { render(GuidePopup.shared, String(format: "guide-%02d\(suffix).png", $0 + 1)) }
     // the dashboard with a few seconds of what it reads
     DashboardPopup.shared.warmUp()
