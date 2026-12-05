@@ -1467,6 +1467,8 @@ enum CommandKeys {
                     if type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
                 }
                 if type == .keyDown && key == kVK_Escape { DispatchQueue.main.async { DeskHints.hide() }; return nil }
+                // ⌘ let go
+                if type == .flagsChanged && !event.flags.contains(.maskCommand) { DispatchQueue.main.async { DeskHints.released() } }
             }
             // fn with A held: the distances set by the arrows go to every app (A itself is kept, typing nothing)
             if key == kVK_ANSI_A {
@@ -5617,6 +5619,12 @@ final class Desk: NSObject, NSApplicationDelegate {
                 return NSRect(x: x, y: y, width: columnWidth, height: height)
             }
             w.hint = { DeskHints.corner(corner) }
+            // the letters themselves, not the column's room round them
+            w.hintRect = { [weak w] in
+                let b = w?.contentView?.bounds ?? .zero
+                let trim = (letterStep - letterSize) / 2
+                return NSRect(x: b.midX - letterSize / 2, y: b.minY + trim, width: letterSize, height: max(0, b.height - 2 * trim))
+            }
             return w
         }
         // the wallpapers on the right edge, around its middle, as the desktops on the left (or the other way
@@ -5892,7 +5900,7 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-popups"), at + 1 < Co
         let lx: CGFloat = 76, rx = W - 76
         func word(_ x: CGFloat, _ top: Bool, _ n: Int) -> NSRect {
             let h = CGFloat(n) * 32
-            return NSRect(x: x - 14, y: top ? H - 62 - h : 62, width: 28, height: h)
+            return NSRect(x: x - 10, y: top ? H - 62 - h + 6 : 68, width: 20, height: h - 12)
         }
         let t: [HintBoard.Target] = [
             .init(rect: word(lx, true, 4), hint: DeskHints.corner(corners[0])),

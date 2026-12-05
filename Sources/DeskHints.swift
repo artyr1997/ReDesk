@@ -1,12 +1,12 @@
 import AppKit
+import AVFoundation
 
 /// ⌘I with nothing but the desk in front: the hints for the desk. The windows over it go, softly (the wallpaper,
 /// as it is on the screen, fades in over them), its own pieces stay over that, and from each one a line is
-/// drawn to a card saying what it is (HintBoard). Held, they stay while the keys are; pressed only a moment, they
-/// stay until ⌘I again, Esc or a click. A Re app in front shows its own (its window, the same way).
+/// drawn to a card saying what it is (HintBoard). Only while the keys are held: let go, they go. A video
+/// wallpaper goes on moving under them. A Re app in front shows its own (its window, the same way).
 enum DeskHints {
     private(set) static var shown = false
-    private static var pressedAt = Date()
     private static var cover: NSWindow?
     private static var boardWindow: NSWindow?
     private static var board: HintBoard?
@@ -20,18 +20,13 @@ enum DeskHints {
     /// where the desk's pieces stand as they are: just above the desktop icons
     private static let deskLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
 
-    /// ⌘I pressed: shown, or gone if they were
+    /// ⌘I pressed: shown while held
     static func pressed() {
-        if shown { return hide() }
-        show()
-        pressedAt = Date()
+        if !shown { show() }
     }
 
-    /// its key let go: after a press held to look, gone; after a short one they stay
-    static func released() {
-        guard shown, Date().timeIntervalSince(pressedAt) > 0.45 else { return }
-        hide()
-    }
+    /// ⌘ or I let go: gone
+    static func released() { hide() }
 
     /// what a corner's word is
     static func corner(_ c: Corner) -> Hint {
@@ -62,9 +57,28 @@ enum DeskHints {
         coverWindow.ignoresMouseEvents = true
         coverWindow.level = level
         coverWindow.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        let view = NSView()
+        let view = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
         let layer = CALayer()
-        if let url = NSWorkspace.shared.desktopImageURL(for: screen), let sharp = Crossfade.picture(url, for: screen) {
+        layer.frame = view.bounds
+        if let player = LiveWallpaper.shared.player, let url = LiveWallpaper.shared.url {
+            // a video: the same one, playing on as it is under the windows
+            layer.masksToBounds = true
+            let art = CALayer()
+            let over = WallpaperBlur.on ? WallpaperBlur.radius * 2 : 0
+            art.frame = layer.bounds.insetBy(dx: -over, dy: -over)
+            if let still = Crossfade.picture(Wallpapers.still(of: url), for: screen) {
+                art.contents = still
+                art.contentsGravity = .resizeAspectFill
+                art.masksToBounds = true
+            }
+            let video = AVPlayerLayer(player: player)
+            video.videoGravity = .resizeAspectFill
+            video.frame = art.bounds
+            art.addSublayer(video)
+            if WallpaperBlur.on { art.filters = WallpaperBlur.filters() }
+            layer.addSublayer(art)
+            view.layerUsesCoreImageFilters = true
+        } else if let url = NSWorkspace.shared.desktopImageURL(for: screen), let sharp = Crossfade.picture(url, for: screen) {
             layer.contents = LiveWallpaper.shared.url == nil && WallpaperBlur.on ? WallpaperBlur.blurred(sharp, for: screen) ?? sharp : sharp
             layer.contentsGravity = .resizeAspectFill
             layer.masksToBounds = true
@@ -79,7 +93,7 @@ enum DeskHints {
         coverWindow.orderFrontRegardless()
         cover = coverWindow
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.35
+            ctx.duration = 0.16
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             coverWindow.animator().alphaValue = 1
         }
@@ -137,7 +151,7 @@ enum DeskHints {
         board?.hide { top?.orderOut(nil) }
         board = nil
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.4
+            ctx.duration = 0.18
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             coverWindow?.animator().alphaValue = 0
         }, completionHandler: {
