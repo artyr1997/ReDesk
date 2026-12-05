@@ -73,7 +73,8 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘/ | all the keys (click one to set your own) |
 | ⌘G | the guide |
 | ⌃⌥D | the dashboard |
-| ⌘L | lock screen |
+| ⌃⌘L | lock screen |
+| ⌘L | the layouts: see them, make your own, change or delete them |
 | ⇧⌘T | light / dark |
 | ⇧⌘M | video wallpaper still / moving |
 | ⇧⌘B | blur the wallpaper |

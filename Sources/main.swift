@@ -1172,7 +1172,7 @@ enum Settable: Equatable {
 
 /// The desk's own keys, each one a thing it does: as they come, or as set in the keys' popup (⌘/), kept.
 enum DeskKey: String, CaseIterable {
-    case settings, keys, guide, dashboard, lock, appearance, stillWallpaper, blurWallpaper
+    case settings, keys, guide, dashboard, lock, layouts, appearance, stillWallpaper, blurWallpaper
     case plusMarks, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
@@ -1191,6 +1191,7 @@ enum DeskKey: String, CaseIterable {
         case .guide: "the guide"
         case .dashboard: "the dashboard: the Mac now"
         case .lock: "lock screen"
+        case .layouts: "the layouts: see, make and change them"
         case .appearance: "light / dark"
         case .stillWallpaper: "video wallpaper still / moving"
         case .blurWallpaper: "blur the wallpaper on / off"
@@ -1253,7 +1254,8 @@ enum DeskKey: String, CaseIterable {
         case .keys: return Shortcut(key: kVK_ANSI_Slash, flags: cmd)
         case .guide: return Shortcut(key: kVK_ANSI_G, flags: cmd)
         case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: ctrlAlt)
-        case .lock: return Shortcut(key: kVK_ANSI_L, flags: cmd)
+        case .lock: return Shortcut(key: kVK_ANSI_L, flags: [.maskCommand, .maskControl])
+        case .layouts: return Shortcut(key: kVK_ANSI_L, flags: cmd)
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
         case .stillWallpaper: return Shortcut(key: kVK_ANSI_M, flags: cmdShift)
         case .blurWallpaper: return Shortcut(key: kVK_ANSI_B, flags: cmdShift)
@@ -1354,6 +1356,7 @@ enum DeskKey: String, CaseIterable {
         case .guide: SettingsPopup.shared.close(); DashboardPopup.shared.close(); KeysPopup.shared.close(); GuidePopup.shared.toggle()
         case .dashboard: SettingsPopup.shared.close(); KeysPopup.shared.close(); GuidePopup.shared.close(); DashboardPopup.shared.toggle()
         case .lock: LockScreen.shared.show()
+        case .layouts: SettingsPopup.shared.close(); KeysPopup.shared.close(); DashboardPopup.shared.close(); LayoutsPopup.shared.toggle()
         case .appearance: Appearance.toggle()
         case .stillWallpaper: LiveWallpaper.shared.frozen.toggle(); CommandKeys.refreshSettings()
         case .blurWallpaper: WallpaperBlur.on.toggle(); CommandKeys.refreshSettings()
@@ -1413,7 +1416,7 @@ enum DeskKey: String, CaseIterable {
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌃⌥= plus marks, ⌃⌥- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌃⌘L lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -1583,6 +1586,9 @@ enum CommandKeys {
         let pressed = Shortcut(key: key, flags: flags)
         guard let own = DeskKey.allCases.first(where: { !$0.anywhere && $0.shortcut == pressed }) else { return nil }
         if !own.repeats && event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
+        if own.deskOnly, NSApp.keyWindow is LayoutsPopup { return nil }
+        // ⌘L in ReSurf: its address, as in any browser
+        if own == .layouts, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.artursavytskyi.resurf" { return nil }
         if own.deskOnly { return deskInFront() ? { own.run() } : nil }
         guard oursInFront(), !(own.textual && typing()) else { return nil }
         return { own.run() }
@@ -1698,8 +1704,9 @@ indirect enum Cut {
 /// Shares the user gave, by a part's path.
 typealias Shares = [String: [CGFloat]]
 
-/// Where the windows go; the first window is the main one.
-enum Arrangement: String, CaseIterable {
+/// The arrangements ReDesk comes with: how each cuts the area for any number of windows; the first window is
+/// the main one. Kept among one's own (Layouts.swift: Arrangement, Plans), which can be changed or added to.
+enum Builtin: String, CaseIterable {
     // ⌘1…⌘6, in this order
     case main, mainTop, centre, grid, single, fibonacci
 
@@ -1761,24 +1768,6 @@ enum Arrangement: String, CaseIterable {
         case .single:
             return .window(0)
         }
-    }
-
-    /// Every window's place. One at a Time and Full Screen: every window fills the area (Full Screen's is the
-    /// whole screen under the menu bar, which then shows the apps: AppMenuBar); the focused one is on top.
-    func frames(count: Int, in area: NSRect, shares: Shares = [:]) -> [NSRect] {
-        guard count > 0 else { return [] }
-        if stacks { return Array(repeating: area, count: count) }
-        var out = Array(repeating: area, count: count)
-        func lay(_ cut: Cut, _ r: NSRect, _ path: String) {
-            switch cut {
-            case .window(let i): out[i] = r
-            case .parts(let across, let parts, let given):
-                let rects = pieces(r, across: across, shares[path].flatMap { $0.count == given.count ? $0 : nil } ?? given)
-                for i in parts.indices { lay(parts[i], rects[i], path + "/\(i)") }
-            }
-        }
-        lay(cut(count: count), area, "")
-        return out
     }
 }
 
@@ -1914,7 +1903,7 @@ final class Tiler {
         }
     }
 
-    var arrangement = Arrangement(rawValue: UserDefaults.standard.string(forKey: "arrangement") ?? "") ?? .main {
+    var arrangement = Arrangement(rawValue: UserDefaults.standard.string(forKey: "arrangement") ?? "") ?? .first {
         didSet {
             UserDefaults.standard.set(arrangement.rawValue, forKey: "arrangement")
             retile()
@@ -2125,6 +2114,17 @@ final class Tiler {
         Self.log("\(why): \(line)")
     }
     private var animation: Timer?
+
+    /// The layouts changed (⌘L): the one in use as it is now (or the first, if it went), its windows tiled
+    /// again; the sizes given it by resizing forgotten, as its cuts changed.
+    func plansChanged() {
+        let now = Arrangement(rawValue: arrangement.rawValue) ?? .first
+        if now != arrangement {
+            shares = shares.filter { !$0.key.hasPrefix(now.rawValue + " ") }
+            arrangement = now
+        }
+        NotificationCenter.default.post(name: .arrangementChanged, object: nil)
+    }
 
     /// ⌃⌥Space: turns tiling on, or moves to the next arrangement when it is on.
     func nextArrangement() {
@@ -3935,7 +3935,7 @@ final class DeskWindow: NSWindow {
 
 
 // ── the lock screen ──
-// ⌘L, or a few minutes with nothing touched: the desk's own screen over everything — the wallpaper
+// ⌃⌘L, or a few minutes with nothing touched: the desk's own screen over everything — the wallpaper
 // (a video one moving) — until the Mac's password is typed into its own field (UNLOCK clicked, Return or
 // any letter opens it; tried against the account with OpenDirectory, no Touch ID, no system prompt). It is
 // a window over a Mac still unlocked, so after a while on it the Mac's own lock comes too; unlocking that
@@ -4338,7 +4338,7 @@ final class LockScreen {
 
     var shown: Bool { !windows.isEmpty }
 
-    /// minutes with nothing touched before it comes (0: only ⌘L)
+    /// minutes with nothing touched before it comes (0: only ⌃⌘L)
     var idleMinutes: Double {
         UserDefaults.standard.object(forKey: "lockAfterMinutes") as? Double ?? 5
     }
@@ -5092,7 +5092,7 @@ final class SettingsPopup: Popup {
         }
         let arrangements = Arrangement.allCases
         desk.append(choiceRow("Arrangement", arrangements.map(\.title), arrangements.firstIndex(of: Tiler.shared.arrangement) ?? 0,
-                              indent: 18, note: "⌘1…⌘6") { Tiler.shared.choose(arrangements[$0]) })
+                              indent: 18, note: "⌘1…⌘6, ⌘L") { Tiler.shared.choose(arrangements[$0]) })
         desk.append(toggleRow("Almost full", Tiler.shared.almostFull, indent: 18, note: "⌘0") { Tiler.shared.almostFull = $0 })
         desk.append(toggleRow("Flush", Tiler.shared.flush, indent: 18, note: "⌃⌥-") { Tiler.shared.flush = $0 })
         desk += [
@@ -5115,7 +5115,7 @@ final class SettingsPopup: Popup {
         wallpaper.append(toggleRow("Video wallpaper stands still", LiveWallpaper.shared.frozen, note: "⌘⇧M") { LiveWallpaper.shared.frozen = $0 })
 
         var screen: [NSView] = [
-            buttonRow("Lock screen", "Lock", note: "⌘L") { [weak self] in self?.close(); LockScreen.shared.show() },
+            buttonRow("Lock screen", "Lock", note: "⌃⌘L") { [weak self] in self?.close(); LockScreen.shared.show() },
             choiceRow("Look", LockLook.allCases.map(\.title), LockLook.current.rawValue, indent: 18) { LockLook.current = LockLook(rawValue: $0) ?? .classic },
             buttonRow("Guide", "Open", note: DeskKey.guide.shortcut.text) { [weak self] in self?.close(); GuidePopup.shared.show() },
             toggleRow("Guide at start", GuidePopup.atStart, indent: 18) { GuidePopup.atStart = $0 },
@@ -5155,7 +5155,7 @@ final class KeysPopup: Popup {
         // "@name": a key one can set (a click, then the new keys): the desk's own (DeskKey) or an app's (AppKey,
         // "@ReSurf.newTab"). Alone, its words are its own; with others ("@a / @b"), the words given.
         ("Re:Desk", [
-            (nil, [("@settings", ""), ("@keys", ""), ("@guide", ""), ("@dashboard", ""), ("@lock", ""), ("@appearance", ""), ("@language", ""),
+            (nil, [("@settings", ""), ("@keys", ""), ("@guide", ""), ("@dashboard", ""), ("@lock", ""), ("@layouts", ""), ("@appearance", ""),
                    ("@stillWallpaper", ""), ("@blurWallpaper", "")]),
             ("Windows", [("@focusLeft @focusRight @focusUp @focusDown", "focus the nearest window"),
                          ("@tradeLeft @tradeRight @tradeUp @tradeDown", "trade places with it"),

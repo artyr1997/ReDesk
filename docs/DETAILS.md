@@ -31,7 +31,7 @@ Around them:
 |---|---|---|
 | ⌘, | on the desk, in the Re apps | settings |
 | ⌘/ | on the desk, in the Re apps | every Re app's keys |
-| ⌘L | on the desk, in the Re apps | the lock screen (also in the right-click menu, and after 5 minutes untouched unless something keeps the display awake) |
+| ⌃⌘L | on the desk, in the Re apps | the lock screen (also in the right-click menu, and after 5 minutes untouched unless something keeps the display awake) |
 | right click on a side button or a corner word | on the desk, in the Re apps | its word typed anew: exactly four characters, any language (Enter keeps it, Esc leaves it, Enter with nothing its own again) |
 | ⌘⇧T | anywhere | the Mac between light and dark (through System Events: macOS asks once) |
 | ⌘⇧M | anywhere | a video wallpaper stands still, or moves again (kept between launches) |
