@@ -402,7 +402,10 @@ final class GuideSheet: NSView {
             transform.translateX(by: box.minX, yBy: box.minY)
             transform.scale(by: box.width / Pen.size.width)
             transform.concat()
-            scene(Pen(t: t))
+            // every page's screen the same: its frame drawn here, the drawing in it
+            let pen = Pen(t: t)
+            pen.box(Sheet.S, 0.25, 2)
+            scene(pen)
             NSGraphicsContext.restoreGraphicsState()
         } else {
             // measured first, drawn nowhere, then in the middle
@@ -505,6 +508,8 @@ final class Pen {
 
     /// the screen: a faint frame, a + at each corner
     func screen(_ r: NSRect, _ alpha: CGFloat = 1) {
+        // the sheet's own screen is drawn for every page already
+        guard r != Sheet.S else { return }
         box(r, 0.25 * alpha, 2)
     }
 
