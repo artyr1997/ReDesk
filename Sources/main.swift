@@ -4,7 +4,7 @@
 // Top: the time. Bottom: a wave while sound plays (the two trade places, ⌃⌥↑ / ↓).
 // Tiling (optional): the Re apps' windows share the middle of the desk, between the gauges.
 // Keys: on the desk and in the Re apps ⌘ arrows move the focus between windows, ⌥← / ⌥→ step the
-// wallpapers, ⌥↑ / ⌥↓ the desktops, ⌘1…⌘6 pick an arrangement (CommandKeys); ⌘⇧T switches the Mac
+// wallpapers, ⌥↑ / ⌥↓ the desktops, ⌘1…⌘9 pick a layout (CommandKeys); ⌘⇧T switches the Mac
 // between light and dark (anywhere: HotKeys).
 // Each piece is a small borderless window just above the desktop icons;
 // a right click on any of them can open ReDesk at login or quit it.
@@ -1176,7 +1176,7 @@ enum DeskKey: String, CaseIterable {
     case plusMarks, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
-    case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6
+    case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6, arrange7, arrange8, arrange9
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
@@ -1211,7 +1211,7 @@ enum DeskKey: String, CaseIterable {
         case .focusLeft, .focusRight, .focusUp, .focusDown: "focus the nearest window"
         case .tradeLeft, .tradeRight, .tradeUp, .tradeDown: "trade places with it"
         case .resizeLeft, .resizeRight, .resizeUp, .resizeDown: "resize the window"
-        case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6: "an arrangement"
+        case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9: "a layout (its number)"
         case .desktopUp: "the desktop above"
         case .desktopDown: "the desktop below"
         case .carryUp, .carryDown: "take the window there"
@@ -1292,6 +1292,9 @@ enum DeskKey: String, CaseIterable {
         case .arrange4: return Shortcut(key: kVK_ANSI_4, flags: cmd)
         case .arrange5: return Shortcut(key: kVK_ANSI_5, flags: cmd)
         case .arrange6: return Shortcut(key: kVK_ANSI_6, flags: cmd)
+        case .arrange7: return Shortcut(key: kVK_ANSI_7, flags: cmd)
+        case .arrange8: return Shortcut(key: kVK_ANSI_8, flags: cmd)
+        case .arrange9: return Shortcut(key: kVK_ANSI_9, flags: cmd)
         case .desktopUp: return Shortcut(key: kVK_UpArrow, flags: .maskAlternate)
         case .desktopDown: return Shortcut(key: kVK_DownArrow, flags: .maskAlternate)
         case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl])
@@ -1385,9 +1388,9 @@ enum DeskKey: String, CaseIterable {
         case .resizeRight: Tiler.shared.resize(.right)
         case .resizeUp: Tiler.shared.resize(.up)
         case .resizeDown: Tiler.shared.resize(.down)
-        case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6:
+        case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9:
             // in the order of the arrangements' list, tiling on
-            let all: [DeskKey] = [.arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6]
+            let all: [DeskKey] = [.arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9]
             if let n = all.firstIndex(of: self), n < Arrangement.allCases.count { Tiler.shared.choose(Arrangement.allCases[n]) }
         case .desktopUp: Desktops.shared.step(-1)
         case .desktopDown: Desktops.shared.step(1)
@@ -1417,7 +1420,7 @@ enum DeskKey: String, CaseIterable {
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
 /// meaning): ⌘, settings, ⌘/ the keys, ⌃⌘L lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- flush,
-/// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
+/// ⌘0 almost full, ⌘. tiling, ⌘1…⌘9 a layout; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
 /// arrows stay the text's (but in ReTerm and ReNote). Taking a key away from an app needs an event tap, which needs the Accessibility
@@ -1707,7 +1710,7 @@ typealias Shares = [String: [CGFloat]]
 /// The arrangements ReDesk comes with: how each cuts the area for any number of windows; the first window is
 /// the main one. Kept among one's own (Layouts.swift: Arrangement, Plans), which can be changed or added to.
 enum Builtin: String, CaseIterable {
-    // ⌘1…⌘6, in this order
+    // as they come, in this order (⌘1…⌘6 until one changes them: Layouts.swift)
     case main, mainTop, centre, grid, single, fibonacci
 
     var title: String {
@@ -2751,7 +2754,7 @@ final class Tiler {
         animate([Move(window: window, from: from, to: to)])
     }
 
-    /// ⌘1…⌘6 (in the Re apps): this arrangement, with tiling on.
+    /// ⌘1…⌘9 (in the Re apps): this layout, with tiling on.
     /// Choosing the arrangement already in use evens out what resizing changed.
     func choose(_ arrangement: Arrangement) {
         if on && arrangement == self.arrangement { shares[sharesKey] = nil }
@@ -5092,7 +5095,7 @@ final class SettingsPopup: Popup {
         }
         let arrangements = Arrangement.allCases
         desk.append(choiceRow("Arrangement", arrangements.map(\.title), arrangements.firstIndex(of: Tiler.shared.arrangement) ?? 0,
-                              indent: 18, note: "⌘1…⌘6, ⌘L") { Tiler.shared.choose(arrangements[$0]) })
+                              indent: 18, note: "⌘1…⌘9, ⌘L") { Tiler.shared.choose(arrangements[$0]) })
         desk.append(toggleRow("Almost full", Tiler.shared.almostFull, indent: 18, note: "⌘0") { Tiler.shared.almostFull = $0 })
         desk.append(toggleRow("Flush", Tiler.shared.flush, indent: 18, note: "⌃⌥-") { Tiler.shared.flush = $0 })
         desk += [
@@ -5160,7 +5163,7 @@ final class KeysPopup: Popup {
             ("Windows", [("@focusLeft @focusRight @focusUp @focusDown", "focus the nearest window"),
                          ("@tradeLeft @tradeRight @tradeUp @tradeDown", "trade places with it"),
                          ("@resizeLeft @resizeRight @resizeUp @resizeDown", "resize the window"), ("@plusMarks", ""), ("@flush", ""),
-                         ("@almostFull", ""), ("@tiling", ""), ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6", "an arrangement"),
+                         ("@almostFull", ""), ("@tiling", ""), ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6 @arrange7 @arrange8 @arrange9", "a layout"),
                          ("@nextArrangement", ""), ("@promote", ""), ("@pin", ""), ("@otherScreen", ""), ("@focusDesk", ""),
                          ("@sidesIn", ""), ("@sidesOut", ""), ("@wordsIn", ""), ("@wordsOut", ""),
                          ("fn A ← → ↑ ↓", "the same in every app's windows")]),

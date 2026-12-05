@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 // An arrangement is one of those ReDesk comes with (Builtin: for any number of windows) or one's own: a
 // tree of cuts, a window's place or parts side by side or one above another, each with its share. One's own
 // is made from a single place, cut and cut again; more windows than it has places share its last one, fewer
-// leave the last places out. The list is kept (UserDefaults "layouts"); ⌘1…⌘6 are its first six.
+// leave the last places out. The list is kept (UserDefaults "layouts"), nine at most: ⌘1…⌘9, each its number.
 
 /// One's own layout: a window's place, or parts side by side (`across`) or one above another, with shares.
 indirect enum Tree: Codable, Equatable {
@@ -237,7 +237,10 @@ final class LayoutsPopup: Popup {
 /// an arrow; the lines between them dragged. ← → the other layouts, ↑ ↓ how many windows a builtin is shown
 /// with, N a new one, ⇧⌫ this one deleted, ↩ this one used, Esc closes. A builtin changed becomes one's own
 /// (as it is shown). Every change kept at once, and the windows tiled by it again if it is the one in use.
-final class PlanBoard: NSView {
+final class PlanBoard: NSView, NSTextFieldDelegate {
+    static let most = 9
+    /// the name being typed anew (R, or a double click on it)
+    private var naming: NSTextField?
     static let height: CGFloat = 620
     private var shown = 0
     private var selected: Int?
@@ -262,6 +265,7 @@ final class PlanBoard: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func start() {
+        endNaming(keep: false)
         shown = plans.firstIndex(where: { $0.id == Tiler.shared.arrangement.rawValue }) ?? 0
         selected = nil
         hover = nil
@@ -323,7 +327,7 @@ final class PlanBoard: NSView {
     }
 
     private var dashes: [NSRect] {
-        let n = plans.count + 1
+        let n = plans.count + (plans.count < Self.most ? 1 : 0)
         let step: CGFloat = 26
         let y = canvas.minY - 44
         let x0 = bounds.midX - CGFloat(n - 1) * step / 2
@@ -342,9 +346,10 @@ final class PlanBoard: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = plan
-        text(p.name.uppercased(), 18, 0.85, kern: 7.2, at: bounds.maxY - 34)
+        if naming == nil { text(p.name.uppercased(), 18, 0.85, kern: 7.2, at: bounds.maxY - 34) }
         let inUse = Tiler.shared.on && Tiler.shared.arrangement.rawValue == p.id
-        let about = (isOwn ? "\(places) " + (places == 1 ? "window" : "windows") : arrangement.stacks ? "one at a time" : "any number · shown with \(count)")
+        let number = min(shown, plans.count - 1) + 1
+        let about = "⌘\(number)  ·  " + (isOwn ? "\(places) " + (places == 1 ? "window" : "windows") : arrangement.stacks ? "one at a time" : "any number · shown with \(count)")
             + (inUse ? "  ·  in use" : "")
         text(about.uppercased(), 11, 0.5, kern: 2.2, at: bounds.maxY - 62)
 
@@ -397,7 +402,7 @@ final class PlanBoard: NSView {
         }
 
         let hints = [
-            "←  →  layouts      ↑  ↓  windows shown      ↩  use it      N  new      ⇧⌫  delete it",
+            "←  →  layouts      ↑  ↓  windows shown      ↩  use it      N  new      R  rename      ⇧⌫  delete it",
             "click  a place      double click · V · H  cut it      drag  the lines      ⇧ arrows  bigger      ⌫  take it out",
         ]
         text(hints[0].uppercased(), 10, 0.5, kern: 1.6, at: 40)
@@ -451,6 +456,7 @@ final class PlanBoard: NSView {
 
     private func newPlan() {
         let list = plans
+        guard list.count < Self.most else { return NSSound.beep() }
         var n = list.count + 1
         while list.contains(where: { $0.name == "Layout \(n)" }) { n += 1 }
         let p = Plan(id: "own-\(Int(Date().timeIntervalSince1970 * 1000))", name: "Layout \(n)", builtin: nil,
@@ -472,11 +478,57 @@ final class PlanBoard: NSView {
     }
 
     private func go(_ way: Int) {
+        endNaming(keep: true)
         let n = plans.count
         shown = (shown + way + n) % n
         selected = nil
         needsDisplay = true
     }
+
+    // ── its name ──
+
+    /// the name typed anew where it stands: ↩ keeps it, Esc leaves it
+    private func rename() {
+        guard naming == nil else { return }
+        let f = NSTextField(string: plan.name)
+        f.isBordered = false
+        f.drawsBackground = false
+        f.focusRingType = .none
+        f.alignment = .center
+        f.font = Popup.noto(18)
+        f.textColor = ink(0.9)
+        f.delegate = self
+        f.frame = NSRect(x: 60, y: bounds.maxY - 40, width: bounds.width - 120, height: 28)
+        addSubview(f)
+        naming = f
+        needsDisplay = true
+        window?.makeFirstResponder(f)
+        f.currentEditor()?.selectAll(nil)
+    }
+
+    private func endNaming(keep: Bool) {
+        guard let f = naming else { return }
+        naming = nil
+        let name = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        f.removeFromSuperview()
+        if keep, !name.isEmpty {
+            var p = plan
+            p.name = String(name.prefix(28))
+            Plans.update(p)
+        }
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): endNaming(keep: true); return true
+        case #selector(NSResponder.cancelOperation(_:)): endNaming(keep: false); return true
+        default: return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) { endNaming(keep: true) }
 
     // ── the mouse ──
 
@@ -507,6 +559,7 @@ final class PlanBoard: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2 && p.y > bounds.maxY - 48 { return rename() }
         if let i = dashes.firstIndex(where: { $0.insetBy(dx: -2, dy: -6).contains(p) }) {
             if i == plans.count { newPlan() } else { shown = i; selected = nil; needsDisplay = true }
             return
@@ -578,6 +631,7 @@ final class PlanBoard: NSView {
             takeOut(i)
         case (kVK_Delete, .shift): deletePlan()
         case (kVK_ANSI_N, []): newPlan()
+        case (kVK_ANSI_R, []): rename()
         case (kVK_LeftArrow, .shift): if let i = selected { grow(i, across: true, after: false) }
         case (kVK_RightArrow, .shift): if let i = selected { grow(i, across: true, after: true) }
         case (kVK_UpArrow, .shift): if let i = selected { grow(i, across: false, after: false) }

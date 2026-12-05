@@ -33,7 +33,7 @@
 
 ## What it does
 
-- **Tiling**: The apps' windows share the middle of the screen and glide when moved: six arrangements, ⌘1…⌘6, the golden spiral among them; Flush joins them into one glass.
+- **Tiling**: The apps' windows share the middle of the screen and glide when moved: layouts on ⌘1…⌘9, the golden spiral among them, your own made and renamed in ⌘L; Flush joins them into one glass.
 - **Every screen**: An external display tiled too, each screen its own spacing; ⌃⌥O sends a window across.
 - **Spacing**: fn and the arrows move the edges: the desk's, or the windows' of the app in front; with A held, every app the same.
 - **Desktops**: Desktops of its own, one above another.

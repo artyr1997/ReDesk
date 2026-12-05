@@ -42,7 +42,7 @@ final class GuidePopup: Popup {
               keys: { "\(key(.tiling))  tiling on / off" }, media: "tiling.mp4"),
         Slide(title: "Six arrangements",
               words: "Choose how they stand: Main and Stack, Main on Top, Main in the Middle, Grid, One at a Time or Fibonacci. Step to the next one, or make the window in front the main one.",
-              keys: { "\(key(.arrange1)) … \(key(.arrange6))   \(key(.nextArrangement))  the next   \(key(.promote))  the main one" }, media: "arrange.mp4"),
+              keys: { "\(key(.arrange1)) … \(key(.arrange9))   \(key(.nextArrangement))  the next   \(key(.promote))  the main one" }, media: "arrange.mp4"),
         Slide(title: "Move and resize",
               words: "Move the focus to the nearest window, trade places with it, or make it wider and narrower, all from the keyboard. You can drag a window onto another to swap them, or pull the edge between two.",
               keys: { "\(key(.focusLeft)) \(key(.focusRight)) \(key(.focusUp)) \(key(.focusDown))  focus\n\(key(.tradeLeft)) \(key(.tradeRight)) \(key(.tradeUp)) \(key(.tradeDown))  trade places\n\(key(.resizeLeft)) \(key(.resizeRight)) \(key(.resizeUp)) \(key(.resizeDown))  resize" },
