@@ -1365,6 +1365,8 @@ enum CommandKeys {
     static var numberHeld: Int?
     /// the corner the button taken up with it stands in now (0…3): it follows the arrows until the keys are let go
     static var heldCorner: Int?
+    /// the number's key itself still down (its repeats take nothing up anew)
+    static var numberDown = false
 
     /// the desk or a Re app in front (for the tap, before any key's action)
     static func oursInFrontNow() -> Bool { oursInFront() }
@@ -1403,15 +1405,16 @@ enum CommandKeys {
             if let number = numbers[key] {
                 if type == .keyUp {
                     guard CommandKeys.numberHeld == number else { return Unmanaged.passUnretained(event) }
-                    CommandKeys.numberHeld = nil
-                    CommandKeys.heldCorner = nil
+                    // the number let go, ⌃ still held: the button stays taken up (until ⌃ goes)
+                    CommandKeys.numberDown = false
                     return nil
                 }
                 let mods = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
                 if mods == .maskControl, !CommandKeys.recording, CommandKeys.numberHeld == number || CommandKeys.oursInFrontNow() {
-                    // held anew (not the key repeating): the button in that corner taken up
-                    if CommandKeys.numberHeld != number { CommandKeys.heldCorner = number - 1 }
+                    // pressed anew (not the key repeating): the button in that corner taken up
+                    if CommandKeys.numberHeld != number || !CommandKeys.numberDown { CommandKeys.heldCorner = number - 1 }
                     CommandKeys.numberHeld = number
+                    CommandKeys.numberDown = true
                     return nil
                 }
             }
@@ -1419,6 +1422,7 @@ enum CommandKeys {
             if type == .flagsChanged {
                 if !event.flags.contains(.maskControl), CommandKeys.numberHeld != nil {
                     CommandKeys.numberHeld = nil
+                    CommandKeys.numberDown = false
                     CommandKeys.heldCorner = nil
                 }
                 return Unmanaged.passUnretained(event)
