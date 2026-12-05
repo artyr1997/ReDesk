@@ -240,12 +240,12 @@ final class GuideSheet: NSView {
         return size
     }
 
-    private func wrap(_ s: String, _ font: NSFont, _ alpha: CGFloat, width: CGFloat, top: CGFloat, spacing: CGFloat = 6) -> CGFloat {
+    private func wrap(_ s: String, _ font: NSFont, _ alpha: CGFloat, x: CGFloat, width: CGFloat, top: CGFloat, spacing: CGFloat = 6, kern: CGFloat = 0) -> CGFloat {
         let p = NSMutableParagraphStyle()
         p.lineSpacing = spacing
-        let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: ink(alpha), .paragraphStyle: p])
-        let h = ceil(a.boundingRect(with: NSSize(width: width, height: 2000), options: [.usesLineFragmentOrigin]).height)
-        a.draw(with: NSRect(x: 0, y: top - h, width: width, height: h), options: [.usesLineFragmentOrigin])
+        let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: ink(alpha), .paragraphStyle: p, .kern: kern])
+        let h = ceil(a.boundingRect(with: NSSize(width: max(width, 10), height: 2000), options: [.usesLineFragmentOrigin]).height)
+        a.draw(with: NSRect(x: x, y: top - h, width: max(width, 10), height: h), options: [.usesLineFragmentOrigin])
         return h
     }
 
@@ -271,6 +271,114 @@ final class GuideSheet: NSView {
         path.stroke()
         a.draw(at: NSPoint(x: r.midX - ts.width / 2, y: r.midY - ts.height / 2))
         return r
+    }
+
+    enum Cell { case title, scene, parts, keys }
+
+    /// the pages' ways of laying out their cells (as shares of the room between the top and the foot, from the
+    /// bottom left)
+    static let layouts: [[(Cell, NSRect)]] = [
+        [(.scene, NSRect(x: 0.34, y: 0, width: 0.66, height: 1)), (.title, NSRect(x: 0, y: 0.48, width: 0.34, height: 0.52)),
+         (.parts, NSRect(x: 0, y: 0, width: 0.17, height: 0.48)), (.keys, NSRect(x: 0.17, y: 0, width: 0.17, height: 0.48))],
+        [(.scene, NSRect(x: 0, y: 0.36, width: 0.62, height: 0.64)), (.title, NSRect(x: 0.62, y: 0.36, width: 0.38, height: 0.64)),
+         (.keys, NSRect(x: 0, y: 0, width: 0.62, height: 0.36)), (.parts, NSRect(x: 0.62, y: 0, width: 0.38, height: 0.36))],
+        [(.scene, NSRect(x: 0, y: 0, width: 0.64, height: 1)), (.title, NSRect(x: 0.64, y: 0.56, width: 0.36, height: 0.44)),
+         (.parts, NSRect(x: 0.64, y: 0.28, width: 0.36, height: 0.28)), (.keys, NSRect(x: 0.64, y: 0, width: 0.36, height: 0.28))],
+        [(.title, NSRect(x: 0, y: 0.64, width: 0.42, height: 0.36)), (.keys, NSRect(x: 0.42, y: 0.64, width: 0.33, height: 0.36)),
+         (.parts, NSRect(x: 0.75, y: 0.64, width: 0.25, height: 0.36)), (.scene, NSRect(x: 0, y: 0, width: 1, height: 0.64))],
+        [(.scene, NSRect(x: 0, y: 0.32, width: 0.6, height: 0.68)), (.parts, NSRect(x: 0, y: 0, width: 0.3, height: 0.32)),
+         (.keys, NSRect(x: 0.3, y: 0, width: 0.3, height: 0.32)), (.title, NSRect(x: 0.6, y: 0, width: 0.4, height: 1))],
+    ]
+
+    /// a + at each corner of a cell
+    private func marks(_ r: NSRect) {
+        let arm: CGFloat = 8
+        let path = NSBezierPath()
+        for c in [NSPoint(x: r.minX, y: r.minY), NSPoint(x: r.maxX, y: r.minY), NSPoint(x: r.minX, y: r.maxY), NSPoint(x: r.maxX, y: r.maxY)] {
+            path.move(to: NSPoint(x: c.x - arm, y: c.y)); path.line(to: NSPoint(x: c.x + arm, y: c.y))
+            path.move(to: NSPoint(x: c.x, y: c.y - arm)); path.line(to: NSPoint(x: c.x, y: c.y + arm))
+        }
+        path.lineWidth = 1.5
+        ink(0.55).setStroke()
+        path.stroke()
+    }
+
+    private func caption(_ s: String, _ r: NSRect) -> CGFloat {
+        write(s, Popup.noto(11), 0.45, kern: 2.6, at: NSPoint(x: r.minX, y: r.maxY - 14))
+        return r.maxY - 40
+    }
+
+    /// its number, title and words (and buttons opening something)
+    private func drawTitle(_ r: NSRect) {
+        var y = r.maxY - 16
+        write(String(format: "%02d", index + 1), Popup.noto(14), 0.5, kern: 3, at: NSPoint(x: r.minX, y: y))
+        y -= 10
+        y -= wrap(slide.title, Popup.kurale(32), 0.95, x: r.minX, width: r.width, top: y, spacing: 2) + 16
+        y -= wrap(slide.words, Popup.kurale(17), 0.8, x: r.minX, width: r.width, top: y, spacing: 6) + 24
+        var x = r.minX
+        for (name, address) in slide.open {
+            let a = NSAttributedString(string: name.uppercased(), attributes: [.font: Popup.noto(12), .foregroundColor: ink(0.95), .kern: 2.6])
+            let s = a.size()
+            let b = NSRect(x: x, y: y - 34, width: s.width + 40, height: 34)
+            ink(0.5).setStroke()
+            let path = NSBezierPath(rect: b.insetBy(dx: 0.5, dy: 0.5))
+            path.lineWidth = 1
+            path.stroke()
+            a.draw(at: NSPoint(x: b.midX - s.width / 2, y: b.midY - s.height / 2))
+            hits.append((b, { if let url = URL(string: address) { NSWorkspace.shared.open(url) } }))
+            x = b.maxX + 14
+        }
+    }
+
+    /// its parts, a letter each; with none, its first keys large, pressed now and then
+    private func drawParts(_ r: NSRect, _ t: CGFloat) {
+        if slide.parts.isEmpty {
+            var y = caption("KEY", r)
+            let keys = slide.keys().first?.0 ?? ""
+            let a = NSAttributedString(string: keys, attributes: [.font: Popup.noto(30), .kern: 3])
+            let s = a.size()
+            let w = min(r.width, s.width + 48), h: CGFloat = 72
+            let down = press(t.truncatingRemainder(dividingBy: 2.5), 1.0, 0.4)
+            y = min(y, r.midY + h / 2)
+            let key = NSRect(x: r.midX - w / 2, y: y - h - 4 * down, width: w, height: h)
+            let side = NSBezierPath(roundedRect: NSRect(x: key.minX, y: y - h - 7, width: w, height: h), xRadius: 10, yRadius: 10)
+            side.lineWidth = 1.5
+            ink(0.25 * (1 - down)).setStroke()
+            side.stroke()
+            let top = NSBezierPath(roundedRect: key, xRadius: 10, yRadius: 10)
+            (down > 0.5 ? ink(0.9) : NSColor(white: 0, alpha: 0.3)).setFill()
+            top.fill()
+            top.lineWidth = 2
+            ink(0.85).setStroke()
+            top.stroke()
+            NSAttributedString(string: keys, attributes: [.font: Popup.noto(30), .kern: 3, .foregroundColor: down > 0.5 ? Self.dark : ink(0.9)])
+                .draw(at: NSPoint(x: key.midX - s.width / 2, y: key.midY - s.height / 2))
+            return
+        }
+        var y = caption("PARTS", r)
+        for (letter, what) in slide.parts {
+            let b = tag(letter, at: NSPoint(x: r.minX, y: y - 26))
+            let width = r.maxX - b.maxX - 14
+            let h = wrap(what.uppercased(), Popup.noto(12), 0.75, x: b.maxX + 14, width: width, top: y - 5, spacing: 2, kern: 1.6)
+            y -= max(38, h + 18)
+        }
+    }
+
+    /// its keys, a keycap each and what it does (under it, where there is no room beside)
+    private func drawKeys(_ r: NSRect) {
+        var y = caption("KEYS", r)
+        for (keys, what) in slide.keys() {
+            let k = keycap(keys, at: NSPoint(x: r.minX, y: y - 30))
+            guard !what.isEmpty else { y -= 42; continue }
+            let words = NSAttributedString(string: what.uppercased(), attributes: [.font: Popup.noto(12), .kern: 1.6]).size().width
+            if k.maxX + 14 + words <= r.maxX {
+                write(what.uppercased(), Popup.noto(12), 0.7, kern: 1.6, at: NSPoint(x: k.maxX + 14, y: y - 22))
+                y -= 42
+            } else {
+                let h = wrap(what.uppercased(), Popup.noto(12), 0.7, x: r.minX, width: r.width, top: y - 38, spacing: 2, kern: 1.6)
+                y -= 46 + h
+            }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -302,56 +410,36 @@ final class GuideSheet: NSView {
         let backSize = write("BACK", Popup.noto(13), index == 0 ? 0.25 : 0.9, kern: 3.2, at: NSPoint(x: backX, y: footY + 2), right: true)
         hits.append((NSRect(x: backX - backSize.width - 6, y: footY - 4, width: backSize.width + 12, height: 26), { [weak self] in self?.popup?.step(-1) }))
 
-        // the left: its number, title, words, parts and keys
-        let colW = min(420, W * 0.27)
-        var y = H - 96
-        write(String(format: "%02d", index + 1), Popup.noto(15), 0.5, kern: 3, at: NSPoint(x: 0, y: y))
-        y -= 12
-        y -= wrap(slide.title, Popup.kurale(34), 0.95, width: colW, top: y, spacing: 2) + 18
-        y -= wrap(slide.words, Popup.kurale(18), 0.8, width: colW, top: y, spacing: 6) + 30
-        for (letter, what) in slide.parts {
-            let r = tag(letter, at: NSPoint(x: 0, y: y - 26))
-            write(what.uppercased(), Popup.noto(12), 0.75, kern: 1.6, at: NSPoint(x: r.maxX + 14, y: y - 20))
-            y -= 38
-        }
-        if !slide.parts.isEmpty { y -= 10 }
-        for (keys, what) in slide.keys() {
-            let r = keycap(keys, at: NSPoint(x: 0, y: y - 30))
-            if !what.isEmpty { write(what.uppercased(), Popup.noto(12), 0.7, kern: 1.6, at: NSPoint(x: r.maxX + 14, y: y - 22)) }
-            y -= 42
-        }
-        if !slide.open.isEmpty {
-            y -= 10
-            var x: CGFloat = 0
-            for (name, address) in slide.open {
-                let a = NSAttributedString(string: name.uppercased(), attributes: [.font: Popup.noto(12), .foregroundColor: ink(0.95), .kern: 2.6])
-                let s = a.size()
-                let r = NSRect(x: x, y: y - 36, width: s.width + 40, height: 34)
-                ink(0.5).setStroke()
-                let path = NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5))
-                path.lineWidth = 1
-                path.stroke()
-                a.draw(at: NSPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2))
-                hits.append((r, { if let url = URL(string: address) { NSWorkspace.shared.open(url) } }))
-                x = r.maxX + 16
-            }
-        }
-
-        // the drawing, as big as it goes on the right, 16 : 9
-        let area = NSRect(x: colW + 64, y: footY + 44, width: W - colW - 64, height: H - 74 - footY - 44)
-        var w = area.width, h = w * 9 / 16
-        if h > area.height { h = area.height; w = h * 16 / 9 }
-        let box = NSRect(x: area.maxX - w, y: area.midY - h / 2, width: w, height: h)
+        // the page's cells, laid out its own way (five ways, one page after another), a + at each cell's
+        // corners as round the apps' windows: its title and words; what it shows; its parts; its keys
         let t = Self.still.map { CGFloat($0.truncatingRemainder(dividingBy: slide.period)) }
             ?? CGFloat((CACurrentMediaTime() - began).truncatingRemainder(dividingBy: slide.period))
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: box).addClip()
-        let transform = NSAffineTransform()
-        transform.translateX(by: box.minX, yBy: box.minY)
-        transform.scale(by: box.width / Pen.size.width)
-        transform.concat()
-        slide.scene(Pen(t: t))
-        NSGraphicsContext.restoreGraphicsState()
+        let grid = NSRect(x: 0, y: footY + 40, width: W, height: H - 64 - footY - 40)
+        let cells = Self.layouts[index % Self.layouts.count]
+        for (kind, f) in cells {
+            let r = NSRect(x: grid.minX + grid.width * f.minX, y: grid.minY + grid.height * f.minY,
+                           width: grid.width * f.width, height: grid.height * f.height)
+            marks(r)
+            let inner = r.insetBy(dx: 30, dy: 28)
+            switch kind {
+            case .title: drawTitle(inner)
+            case .parts: drawParts(inner, t)
+            case .keys: drawKeys(inner)
+            case .scene:
+                let area = r.insetBy(dx: 18, dy: 18)
+                var w = area.width, h = w * 9 / 16
+                if h > area.height { h = area.height; w = h * 16 / 9 }
+                let box = NSRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: box).addClip()
+                let transform = NSAffineTransform()
+                transform.translateX(by: box.minX, yBy: box.minY)
+                transform.scale(by: box.width / Pen.size.width)
+                transform.concat()
+                slide.scene(Pen(t: t))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
         window?.invalidateCursorRects(for: self)
     }
 
