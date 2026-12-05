@@ -1425,6 +1425,14 @@ enum CommandKeys {
             }
             if type == .keyDown, CommandKeys.numberHeld != nil, let from = CommandKeys.heldCorner,
                event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]) == .maskControl {
+                // Enter: the button standing there renamed (its word typed anew)
+                if key == kVK_Return || key == kVK_ANSI_KeypadEnter {
+                    if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                        let corner = from
+                        DispatchQueue.main.async { DeskWords.renameAt(corner) }
+                    }
+                    return nil
+                }
                 let ways = [kVK_LeftArrow: CornerSwap.Way.left, kVK_RightArrow: .right, kVK_UpArrow: .up, kVK_DownArrow: .down]
                 if let way = ways[key] {
                     if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {

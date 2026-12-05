@@ -97,6 +97,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | fn ← → / fn ↑ ↓ | spacing, across / down |
 | fn A + arrows | the same in every app |
 | right click on a word | its word typed anew: four characters, any language (corner words, and the apps' side buttons) |
+| ⌃ 1…4 + Enter | the same for the button in that corner (1 ↖ 2 ↗ 3 ↙ 4 ↘) |
 | ⌃ 1…4 + arrow | the side button in corner 1–4 (1 ↖ 2 ↗ 3 ↙ 4 ↘; desk or app in front) to the next corner |
 | ⌃⌥ ← / → | desktops and wallpapers trade sides (in an app, its side pieces) |
 | ⌃⌥ ↑ / ↓ | the wave (in an app, its title) to the top / foot |

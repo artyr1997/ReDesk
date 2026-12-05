@@ -19,6 +19,21 @@ enum DeskWords {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
+    /// ⌃, a corner's number and Enter: the button standing in that corner (0 top left … 3 bottom right)
+    /// renamed, in the Re app in front, else the desk's word there
+    static func renameAt(_ corner: Int) {
+        if let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, tiledApps.contains(front) {
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.artursavytskyi.re.arrange"), object: "\(front) rename\(corner + 1) here", userInfo: nil, deliverImmediately: true)
+            return
+        }
+        guard let main = NSScreen.screens.first else { return }
+        let view = NSApp.windows.compactMap { $0.contentView as? WordView }.first { v in
+            CornerSwap.slot(of: v.corner) == corner && v.window.map { main.frame.intersects($0.frame) } == true
+        }
+        if let view { rename(view) }
+    }
+
     static func rename(_ view: WordView) {
         guard let window = view.window, view.editing == nil else { return }
         renaming = true
