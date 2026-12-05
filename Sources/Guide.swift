@@ -188,9 +188,9 @@ final class GuidePopup: Popup {
 
 // ── the page ──
 
-/// One page, drawn whole: at the top RE:DESK in a black box and the page's title over a heavy rule; on the left
-/// its number, title, words, its parts and its keys; on the right the drawing, looping; at the foot the page's
-/// number between thin lines, the keys to go on, BACK and NEXT.
+/// One page, drawn whole: at the top a tick for each page (as the wallpapers' dashes), this one longer; on the
+/// left its number, title, words, its parts and its keys, close together around the middle; on the right the
+/// drawing, looping; at the foot the page's number between thin lines, the keys to go on, BACK and NEXT.
 final class GuideSheet: NSView {
     private weak var popup: GuidePopup?
     private let index: Int
@@ -273,48 +273,20 @@ final class GuideSheet: NSView {
         return r
     }
 
-    enum Cell { case title, scene, parts, keys }
-
-    /// the pages' ways of laying out their cells (as shares of the room between the top and the foot, from the
-    /// bottom left)
-    static let layouts: [[(Cell, NSRect)]] = [
-        [(.scene, NSRect(x: 0.34, y: 0, width: 0.66, height: 1)), (.title, NSRect(x: 0, y: 0.48, width: 0.34, height: 0.52)),
-         (.parts, NSRect(x: 0, y: 0, width: 0.17, height: 0.48)), (.keys, NSRect(x: 0.17, y: 0, width: 0.17, height: 0.48))],
-        [(.scene, NSRect(x: 0, y: 0.36, width: 0.62, height: 0.64)), (.title, NSRect(x: 0.62, y: 0.36, width: 0.38, height: 0.64)),
-         (.keys, NSRect(x: 0, y: 0, width: 0.62, height: 0.36)), (.parts, NSRect(x: 0.62, y: 0, width: 0.38, height: 0.36))],
-        [(.scene, NSRect(x: 0, y: 0, width: 0.64, height: 1)), (.title, NSRect(x: 0.64, y: 0.56, width: 0.36, height: 0.44)),
-         (.parts, NSRect(x: 0.64, y: 0.28, width: 0.36, height: 0.28)), (.keys, NSRect(x: 0.64, y: 0, width: 0.36, height: 0.28))],
-        [(.title, NSRect(x: 0, y: 0.64, width: 0.42, height: 0.36)), (.keys, NSRect(x: 0.42, y: 0.64, width: 0.33, height: 0.36)),
-         (.parts, NSRect(x: 0.75, y: 0.64, width: 0.25, height: 0.36)), (.scene, NSRect(x: 0, y: 0, width: 1, height: 0.64))],
-        [(.scene, NSRect(x: 0, y: 0.32, width: 0.6, height: 0.68)), (.parts, NSRect(x: 0, y: 0, width: 0.3, height: 0.32)),
-         (.keys, NSRect(x: 0.3, y: 0, width: 0.3, height: 0.32)), (.title, NSRect(x: 0.6, y: 0, width: 0.4, height: 1))],
-    ]
-
-    /// a + at each corner of a cell
-    private func marks(_ r: NSRect) {
-        let arm: CGFloat = 8
-        let path = NSBezierPath()
-        for c in [NSPoint(x: r.minX, y: r.minY), NSPoint(x: r.maxX, y: r.minY), NSPoint(x: r.minX, y: r.maxY), NSPoint(x: r.maxX, y: r.maxY)] {
-            path.move(to: NSPoint(x: c.x - arm, y: c.y)); path.line(to: NSPoint(x: c.x + arm, y: c.y))
-            path.move(to: NSPoint(x: c.x, y: c.y - arm)); path.line(to: NSPoint(x: c.x, y: c.y + arm))
-        }
-        path.lineWidth = 1.5
-        ink(0.55).setStroke()
-        path.stroke()
-    }
-
     private func caption(_ s: String, _ r: NSRect) -> CGFloat {
         write(s, Popup.noto(10), 0.4, kern: 2.6, at: NSPoint(x: r.minX, y: r.maxY - 14))
         return r.maxY - 36
     }
 
     /// its number, title and words (and buttons opening something)
-    private func drawTitle(_ r: NSRect) {
+    private func drawTitle(_ r: NSRect) -> CGFloat {
         var y = r.maxY - 16
         write(String(format: "%02d", index + 1), Popup.noto(12), 0.45, kern: 3, at: NSPoint(x: r.minX, y: y))
         y -= 14
         y -= wrap(slide.title, Popup.kurale(26), 0.95, x: r.minX, width: min(r.width, 420), top: y, spacing: 2) + 14
-        y -= wrap(slide.words, Popup.kurale(15), 0.72, x: r.minX, width: min(r.width, 420), top: y, spacing: 6) + 24
+        y -= wrap(slide.words, Popup.kurale(15), 0.72, x: r.minX, width: min(r.width, 420), top: y, spacing: 6)
+        guard !slide.open.isEmpty else { return y }
+        y -= 24
         var x = r.minX
         for (name, address) in slide.open {
             let a = NSAttributedString(string: name.uppercased(), attributes: [.font: Popup.noto(12), .foregroundColor: ink(0.95), .kern: 2.6])
@@ -328,33 +300,13 @@ final class GuideSheet: NSView {
             hits.append((b, { if let url = URL(string: address) { NSWorkspace.shared.open(url) } }))
             x = b.maxX + 14
         }
+        return y - 34
     }
 
-    /// its parts, a letter each; with none, its first keys large, pressed now and then
-    private func drawParts(_ r: NSRect, _ t: CGFloat) {
-        if slide.parts.isEmpty {
-            var y = caption("KEY", r)
-            let keys = slide.keys().first?.0 ?? ""
-            let a = NSAttributedString(string: keys, attributes: [.font: Popup.noto(24), .kern: 3])
-            let s = a.size()
-            let w = min(r.width, s.width + 44), h: CGFloat = 60
-            let down = press(t.truncatingRemainder(dividingBy: 2.5), 1.0, 0.4)
-            y = min(y, r.midY + h / 2)
-            let key = NSRect(x: r.midX - w / 2, y: y - h - 4 * down, width: w, height: h)
-            let side = NSBezierPath(rect: NSRect(x: key.minX, y: y - h - 6, width: w, height: h))
-            side.lineWidth = 1
-            ink(0.25 * (1 - down)).setStroke()
-            side.stroke()
-            let top = NSBezierPath(rect: key)
-            (down > 0.5 ? ink(0.85) : ink(0.06)).setFill()
-            top.fill()
-            top.lineWidth = 1.5
-            ink(0.7).setStroke()
-            top.stroke()
-            NSAttributedString(string: keys, attributes: [.font: Popup.noto(24), .kern: 3, .foregroundColor: down > 0.5 ? Self.dark : ink(0.9)])
-                .draw(at: NSPoint(x: key.midX - s.width / 2, y: key.midY - s.height / 2))
-            return
-        }
+    /// its parts, a letter each
+    private func drawParts(_ r: NSRect, _ t: CGFloat) -> CGFloat {
+        // none: nothing, the keys come straight after the words
+        if slide.parts.isEmpty { return r.maxY + 36 }
         var y = caption("PARTS", r)
         for (letter, what) in slide.parts {
             let b = tag(letter, at: NSPoint(x: r.minX, y: y - 26))
@@ -362,10 +314,11 @@ final class GuideSheet: NSView {
             let h = wrap(what.uppercased(), Popup.noto(11), 0.65, x: b.maxX + 14, width: width, top: y - 5, spacing: 2, kern: 1.6)
             y -= max(38, h + 18)
         }
+        return y + 12
     }
 
     /// its keys, a keycap each and what it does (under it, where there is no room beside)
-    private func drawKeys(_ r: NSRect) {
+    private func drawKeys(_ r: NSRect) -> CGFloat {
         var y = caption("KEYS", r)
         for (keys, what) in slide.keys() {
             let k = keycap(keys, at: NSPoint(x: r.minX, y: y - 30))
@@ -379,6 +332,7 @@ final class GuideSheet: NSView {
                 y -= 46 + h
             }
         }
+        return y + 16
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -403,35 +357,58 @@ final class GuideSheet: NSView {
         let backSize = write("BACK", Popup.noto(13), index == 0 ? 0.25 : 0.9, kern: 3.2, at: NSPoint(x: backX, y: footY + 2), right: true)
         hits.append((NSRect(x: backX - backSize.width - 6, y: footY - 4, width: backSize.width + 12, height: 26), { [weak self] in self?.popup?.step(-1) }))
 
-        // the page's cells, laid out its own way (five ways, one page after another), a + at each cell's
-        // corners as round the apps' windows: its title and words; what it shows; its parts; its keys
+        // the progress at the top, as the wallpapers' dashes on the desk: a tick each page, this one longer
+        // and stronger; a click on one goes there
+        let tick: CGFloat = 16
+        let topY = H - 30
+        let rowW = tick * CGFloat(count - 1)
+        for i in 0..<count {
+            let now = i == index
+            let x = W / 2 - rowW / 2 + CGFloat(i) * tick
+            let h: CGFloat = now ? 20 : 10
+            ink(now ? 0.5 : 0.25).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x - 1, y: topY - h / 2, width: 2, height: h), xRadius: 1, yRadius: 1).fill()
+            hits.append((NSRect(x: x - tick / 2, y: topY - 16, width: tick, height: 32), { [weak self] in
+                guard let self else { return }
+                self.popup?.step(i - self.index)
+            }))
+        }
+
+        // the page: on the left its title and words, its parts and its keys, close together around the middle;
+        // on the right the drawing, looping
         let t = Self.still.map { CGFloat($0.truncatingRemainder(dividingBy: slide.period)) }
             ?? CGFloat((CACurrentMediaTime() - began).truncatingRemainder(dividingBy: slide.period))
-        let grid = NSRect(x: 0, y: footY + 56, width: W, height: H - footY - 56 - 8)
-        let cells = Self.layouts[index % Self.layouts.count]
-        for (kind, f) in cells {
-            let r = NSRect(x: grid.minX + grid.width * f.minX, y: grid.minY + grid.height * f.minY,
-                           width: grid.width * f.width, height: grid.height * f.height)
-            let inner = r.insetBy(dx: 40, dy: 36)
-            switch kind {
-            case .title: drawTitle(inner)
-            case .parts: drawParts(inner, t)
-            case .keys: drawKeys(inner)
-            case .scene:
-                let area = r.insetBy(dx: 28, dy: 24)
-                var w = area.width, h = w * 9 / 16
-                if h > area.height { h = area.height; w = h * 16 / 9 }
-                let box = NSRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
-                NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(rect: box).addClip()
-                let transform = NSAffineTransform()
-                transform.translateX(by: box.minX, yBy: box.minY)
-                transform.scale(by: box.width / Pen.size.width)
-                transform.concat()
-                slide.scene(Pen(t: t))
-                NSGraphicsContext.restoreGraphicsState()
-            }
+        let room = NSRect(x: 0, y: footY + 40, width: W, height: topY - 24 - footY - 40)
+        let column = NSRect(x: 48, y: room.minY, width: W * 0.34 - 72, height: room.height)
+        let gap: CGFloat = 36
+        func lay(_ top: CGFloat) -> CGFloat {
+            var y = top
+            y = drawTitle(NSRect(x: column.minX, y: room.minY, width: column.width, height: y - room.minY)) - gap
+            y = drawParts(NSRect(x: column.minX, y: room.minY, width: column.width, height: y - room.minY), t) - gap
+            y = drawKeys(NSRect(x: column.minX, y: room.minY, width: column.width, height: y - room.minY))
+            return top - y
         }
+        // measured first, drawn nowhere
+        let kept = hits
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: .zero).setClip()
+        let tall = lay(room.maxY)
+        NSGraphicsContext.restoreGraphicsState()
+        hits = kept
+        _ = lay(min(room.maxY, room.midY + tall / 2))
+
+        let area = NSRect(x: W * 0.34, y: room.minY, width: W * 0.66, height: room.height).insetBy(dx: 28, dy: 12)
+        var w = area.width, h = w * 9 / 16
+        if h > area.height { h = area.height; w = h * 16 / 9 }
+        let box = NSRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: box).addClip()
+        let transform = NSAffineTransform()
+        transform.translateX(by: box.minX, yBy: box.minY)
+        transform.scale(by: box.width / Pen.size.width)
+        transform.concat()
+        slide.scene(Pen(t: t))
+        NSGraphicsContext.restoreGraphicsState()
         window?.invalidateCursorRects(for: self)
     }
 
