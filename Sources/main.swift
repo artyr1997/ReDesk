@@ -1189,7 +1189,7 @@ enum DeskKey: String, CaseIterable {
         case .settings: "settings"
         case .keys: "these keys"
         case .guide: "the guide"
-        case .hints: "hints: what each button and piece is (held, or pressed and again)"
+        case .hints: "hints: what each button and piece is, while held"
         case .dashboard: "the dashboard: the Mac now"
         case .lock: "lock screen"
         case .layouts: "the layouts: see, make and change them"

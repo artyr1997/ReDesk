@@ -73,7 +73,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘, | settings |
 | ⌘/ | all the keys (click one to set your own) |
 | ⌘G | the guide |
-| ⌘I | hints: what each button and piece is (held, or pressed and again); in a Re app, its window's |
+| ⌘I | hints: what each button and piece is, while held; in a Re app, its window's |
 | ⌃⌥D | the dashboard |
 | ⌃⌘L | lock screen |
 | ⌘L | the layouts: see them, make your own, change or delete them |
