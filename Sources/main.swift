@@ -1172,7 +1172,7 @@ enum Settable: Equatable {
 
 /// The desk's own keys, each one a thing it does: as they come, or as set in the keys' popup (⌘/), kept.
 enum DeskKey: String, CaseIterable {
-    case settings, keys, guide, dashboard, lock, layouts, appearance, stillWallpaper, blurWallpaper
+    case settings, keys, guide, hints, dashboard, lock, layouts, appearance, stillWallpaper, blurWallpaper
     case plusMarks, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
@@ -1189,6 +1189,7 @@ enum DeskKey: String, CaseIterable {
         case .settings: "settings"
         case .keys: "these keys"
         case .guide: "the guide"
+        case .hints: "hints: what each button and piece is (held, or pressed and again)"
         case .dashboard: "the dashboard: the Mac now"
         case .lock: "lock screen"
         case .layouts: "the layouts: see, make and change them"
@@ -1244,7 +1245,7 @@ enum DeskKey: String, CaseIterable {
     }
 
     /// only with nothing but the desk in front (a letter alone: anywhere else it is typed)
-    var deskOnly: Bool { [.openFile, .openSurf, .openTerm, .openNote, .wordsBigger, .wordsSmaller, .buttonsBigger, .buttonsSmaller].contains(self) }
+    var deskOnly: Bool { [.hints, .openFile, .openSurf, .openTerm, .openNote, .wordsBigger, .wordsSmaller, .buttonsBigger, .buttonsSmaller].contains(self) }
 
     var standard: Shortcut {
         let cmd: CGEventFlags = .maskCommand, cmdShift: CGEventFlags = [.maskCommand, .maskShift]
@@ -1253,6 +1254,7 @@ enum DeskKey: String, CaseIterable {
         case .settings: return Shortcut(key: kVK_ANSI_Comma, flags: cmd)
         case .keys: return Shortcut(key: kVK_ANSI_Slash, flags: cmd)
         case .guide: return Shortcut(key: kVK_ANSI_G, flags: cmd)
+        case .hints: return Shortcut(key: kVK_ANSI_I, flags: cmd)
         case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: ctrlAlt)
         case .lock: return Shortcut(key: kVK_ANSI_L, flags: [.maskCommand, .maskControl])
         case .layouts: return Shortcut(key: kVK_ANSI_L, flags: cmd)
@@ -1359,6 +1361,7 @@ enum DeskKey: String, CaseIterable {
         case .guide: SettingsPopup.shared.close(); DashboardPopup.shared.close(); KeysPopup.shared.close(); GuidePopup.shared.toggle()
         case .dashboard: SettingsPopup.shared.close(); KeysPopup.shared.close(); GuidePopup.shared.close(); DashboardPopup.shared.toggle()
         case .lock: LockScreen.shared.show()
+        case .hints: DeskHints.pressed()
         case .layouts: SettingsPopup.shared.close(); KeysPopup.shared.close(); DashboardPopup.shared.close(); LayoutsPopup.shared.toggle()
         case .appearance: Appearance.toggle()
         case .stillWallpaper: LiveWallpaper.shared.frozen.toggle(); CommandKeys.refreshSettings()
@@ -1456,8 +1459,16 @@ enum CommandKeys {
                 if let tap = CommandKeys.tap { CGEvent.tapEnable(tap: tap, enable: true) }
                 return Unmanaged.passUnretained(event)
             }
-            // fn with A held: the distances set by the arrows go to every app (A itself is kept, typing nothing)
             let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
+            // the hints shown (⌘I): their key let go, held, or Esc; its repeats typing nothing
+            if DeskHints.shown {
+                if key == DeskKey.hints.shortcut.key {
+                    if type == .keyUp { DispatchQueue.main.async { DeskHints.released() }; return nil }
+                    if type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return nil }
+                }
+                if type == .keyDown && key == kVK_Escape { DispatchQueue.main.async { DeskHints.hide() }; return nil }
+            }
+            // fn with A held: the distances set by the arrows go to every app (A itself is kept, typing nothing)
             if key == kVK_ANSI_A {
                 if type == .keyUp {
                     guard CommandKeys.allHeld else { return Unmanaged.passUnretained(event) }
@@ -3333,6 +3344,12 @@ final class TimeView: DeskView {
         }
     }
 
+    /// where the figures are, for the hints' frame
+    var inkRect: NSRect {
+        let w = CGFloat(shown.count) * Self.step + 6, h = 18 * DeskScale.text
+        return NSRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
+    }
+
     /// the desk's letters, small, the figures a little apart
     private static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.text) ?? .systemFont(ofSize: 13, weight: .light) }
     private static var step: CGFloat { 11 * DeskScale.text }
@@ -3822,6 +3839,8 @@ final class Meter {
 final class WaveView: NSView {
     private let meter = Meter()
     private var playing = false
+    /// a wave drawn now (something playing)
+    var sounding: Bool { playing || strength > 0.02 }
     /// the drawn loudness, 0 (gone) … 1, eased towards the meter
     private var strength: CGFloat = 0
     private var phase: CGFloat = 0
@@ -3894,6 +3913,9 @@ final class WaveView: NSView {
 final class DeskWindow: NSWindow {
     /// where this piece goes on a screen
     let frameOn: (Layout) -> NSRect
+    /// what it is, for the hints (⌘I), and where in it it is drawn (the whole of it if not said)
+    var hint: (() -> Hint)?
+    var hintRect: (() -> NSRect)?
 
     init(view: NSView, frameOn: @escaping (Layout) -> NSRect) {
         self.frameOn = frameOn
@@ -5463,13 +5485,19 @@ final class Desk: NSObject, NSApplicationDelegate {
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
         }
         waveWindow.ignoresMouseEvents = true
+        waveWindow.hint = { Hint(name: "Sound", words: "A wave while something plays. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
+        let wave = wave
+        waveWindow.hintRect = { wave.sounding ? NSRect(x: 0, y: 8, width: wave.bounds.width, height: max(0, wave.bounds.height - 16)) : .zero }
         windows.append(waveWindow)
         // the time at the top, where the wave is not (they trade, ⌃⌥↑ / ↓); only to look at
-        let timeWindow = DeskWindow(view: TimeView(frame: .zero)) { l in
+        let timeView = TimeView(frame: .zero)
+        let timeWindow = DeskWindow(view: timeView) { l in
             let width = l.area.width * 0.36
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
         }
         timeWindow.ignoresMouseEvents = true
+        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the wave.") }
+        timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
         if Self.showTime { windows.append(timeWindow) }
 
@@ -5582,12 +5610,14 @@ final class Desk: NSObject, NSApplicationDelegate {
     /// the desktops on the left.
     private static func pieces(wallpapers: WallpaperView) -> [DeskWindow] {
         var pieces = corners.map { corner in
-            DeskWindow(view: WordView(corner: corner)) { l in
+            let w = DeskWindow(view: WordView(corner: corner)) { l in
                 let height = CGFloat(corner.word.count) * letterStep
                 let x = (corner.left ? l.leftX : l.rightX) - columnWidth / 2
                 let y = corner.top ? l.topWord - height : l.bottomWord
                 return NSRect(x: x, y: y, width: columnWidth, height: height)
             }
+            w.hint = { DeskHints.corner(corner) }
+            return w
         }
         // the wallpapers on the right edge, around its middle, as the desktops on the left (or the other way
         // round, ⌃⌥⇧← / ⌃⌥⇧→)
@@ -5596,12 +5626,28 @@ final class Desk: NSObject, NSApplicationDelegate {
             let x = WidgetSwap.sidesTraded ? l.leftX : l.rightX
             return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
         }
+        wallpapersWindow.hint = {
+            Hint(name: "Wallpapers", words: "A dash each, the longer one on the desk now. A click sets one; \(DeskKey.wallpaperBack.shortcut.text) \(DeskKey.wallpaperNext.shortcut.text) step through them.")
+        }
+        wallpapersWindow.hintRect = { [weak wallpapersWindow] in
+            let n = CGFloat(max(Wallpapers.all.count, 1)), b = wallpapersWindow?.contentView?.bounds ?? .zero
+            let h = WallpaperView.spacing * (n - 1) + 6
+            return NSRect(x: b.midX - 12, y: b.midY - h / 2, width: 24, height: h)
+        }
         pieces.append(wallpapersWindow)
         // the desktops on the left edge, around its middle (room for eight)
         let desktopsWindow = DeskWindow(view: DesktopsView()) { l in
             let height = DesktopsView.spacing * 8
             let x = WidgetSwap.sidesTraded ? l.rightX : l.leftX
             return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
+        }
+        desktopsWindow.hint = {
+            Hint(name: "Desktops", words: "A dash each, each with its own windows. \(DeskKey.desktopUp.shortcut.text) \(DeskKey.desktopDown.shortcut.text) go there; \(DeskKey.carryUp.shortcut.text) \(DeskKey.carryDown.shortcut.text) take the window along.")
+        }
+        desktopsWindow.hintRect = { [weak desktopsWindow] in
+            let n = CGFloat(max(Desktops.shared.count, 1)), b = desktopsWindow?.contentView?.bounds ?? .zero
+            let h = DesktopsView.spacing * (n - 1) + 6
+            return NSRect(x: b.midX - 12, y: b.midY - h / 2, width: 24, height: h)
         }
         pieces.append(desktopsWindow)
         WidgetSwap.wallpapersWindows.append(wallpapersWindow)
@@ -5618,6 +5664,8 @@ final class Desk: NSObject, NSApplicationDelegate {
     private var settlingNow = false
     /// every piece of the desk, on all the screens
     private var allPieces: [DeskWindow] { windows + others.flatMap { $0 } }
+    /// the main screen's pieces, for the hints (⌘I)
+    var hintPieces: [DeskWindow] { windows.filter { $0.hint != nil && $0.isVisible && $0.alphaValue > 0.01 } }
 
     @objc private func layout() {
         guard let screen = NSScreen.screens.first else { return }
@@ -5836,6 +5884,29 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-popups"), at + 1 < Co
         back.unlockFocus()
         if let tiff = back.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             try? png.write(to: folder.appendingPathComponent(name))
+        }
+    }
+    // the hints, as on a desk 1512 × 982
+    do {
+        let W: CGFloat = 1512, H: CGFloat = 982
+        let lx: CGFloat = 76, rx = W - 76
+        func word(_ x: CGFloat, _ top: Bool, _ n: Int) -> NSRect {
+            let h = CGFloat(n) * 32
+            return NSRect(x: x - 14, y: top ? H - 62 - h : 62, width: 28, height: h)
+        }
+        let t: [HintBoard.Target] = [
+            .init(rect: word(lx, true, 4), hint: DeskHints.corner(corners[0])),
+            .init(rect: word(rx, true, 4), hint: DeskHints.corner(corners[1])),
+            .init(rect: word(lx, false, 4), hint: DeskHints.corner(corners[2])),
+            .init(rect: word(rx, false, 4), hint: DeskHints.corner(corners[3])),
+            .init(rect: NSRect(x: rx - 12, y: H / 2 - 40, width: 24, height: 80), hint: Hint(name: "Wallpapers", words: "A dash each, the longer one on the desk now. A click sets one; ⌥← ⌥→ step through them.")),
+            .init(rect: NSRect(x: lx - 12, y: H / 2 - 24, width: 24, height: 48), hint: Hint(name: "Desktops", words: "A dash each, each with its own windows. ⌥↑ ⌥↓ go there; ⌃⌘↑ ⌃⌘↓ take the window along.")),
+            .init(rect: NSRect(x: W / 2 - 30, y: H - 40, width: 60, height: 18), hint: Hint(name: "Time", words: "The time now. ⌃⌥↑ ⌃⌥↓: it trades places with the wave.")),
+        ]
+        let board = HintBoard(frame: NSRect(x: 0, y: 0, width: W, height: H), targets: t, nameFont: Popup.noto(11), wordsFont: Popup.kurale(13))
+        board.show()
+        if let rep = board.picture(), let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: folder.appendingPathComponent("hints\(suffix).png"))
         }
     }
     render(SettingsPopup.shared, "settings\(suffix).png")

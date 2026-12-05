@@ -43,6 +43,7 @@
 - **Focus**: ⌃⌥F: from the window to the desk, and back.
 - **Lock screen**: A quiet lock screen: UNLOCK, and the password as diamonds.
 - **Own keys**: Every key of every app can be your own (⌘/).
+- **Hints**: ⌘I: the windows fade away, and from each of the desk's pieces (in a Re app, each side button and piece of its window, wherever they stand now) a line is drawn to a small card saying what it is.
 - **Guide**: As the sheet in a box with something to put together: a page for each of these, drawn in thin lines and moving, its parts lettered and its keys pressed; when it starts and with ⌘G.
 
 ## Part of re: space
@@ -72,6 +73,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘, | settings |
 | ⌘/ | all the keys (click one to set your own) |
 | ⌘G | the guide |
+| ⌘I | hints: what each button and piece is (held, or pressed and again); in a Re app, its window's |
 | ⌃⌥D | the dashboard |
 | ⌃⌘L | lock screen |
 | ⌘L | the layouts: see them, make your own, change or delete them |
