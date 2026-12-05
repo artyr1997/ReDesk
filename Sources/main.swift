@@ -164,9 +164,10 @@ enum WidgetSwap {
 
 
 /// Same rhythm as the apps' side buttons: 20pt letters, one every 32pt, upright.
-let letterSize: CGFloat = 20
-let letterStep: CGFloat = 32
-let columnWidth: CGFloat = 42
+/// (times the size one chose for them, ⌘⇧= / ⌘⇧- on the desk: DeskScale)
+var letterSize: CGFloat { 20 * DeskScale.buttons }
+var letterStep: CGFloat { 32 * DeskScale.buttons }
+var columnWidth: CGFloat { 42 * DeskScale.buttons }
 
 /// The desk's ink: always white, as in the dark, see-through by `alpha`, whatever the Mac or the wallpaper.
 func ink(_ alpha: CGFloat) -> NSColor { NSColor.white.withAlphaComponent(alpha) }
@@ -177,12 +178,53 @@ let strong = ink(0.5)
 let barWidth: CGFloat = 4
 
 /// The apps' side-button font, shipped inside ReDesk; the system font if it can't be loaded.
-let letterFont: NSFont = {
+private let baseLetterFont: NSFont = {
     if let url = Bundle.main.url(forResource: "NotoSansJP", withExtension: "woff") {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
-    return NSFont(name: "NotoSansJP-Regular", size: letterSize) ?? .systemFont(ofSize: letterSize, weight: .light)
+    return NSFont(name: "NotoSansJP-Regular", size: 20) ?? .systemFont(ofSize: 20, weight: .light)
 }()
+private var letterFonts: [CGFloat: NSFont] = [:]
+var letterFont: NSFont {
+    let size = letterSize
+    if let f = letterFonts[size] { return f }
+    let f = NSFont(descriptor: baseLetterFont.fontDescriptor, size: size) ?? baseLetterFont
+    letterFonts[size] = f
+    return f
+}
+
+/// The desk's letter sizes as one likes them: ⌘⇧= / ⌘⇧- the corner words, ⌘= / ⌘- the desk's other words (the
+/// time, the apps across the top); with the desk in front (with a Re app in front, its own). Kept.
+enum DeskScale {
+    static let changed = Notification.Name("ReDeskScaleChanged")
+    static let steps: [CGFloat] = [0.75, 0.85, 1, 1.1, 1.2, 1.35, 1.5, 1.7]
+    static var buttons: CGFloat = kept("scale.buttons")
+    static var text: CGFloat = kept("scale.text")
+
+    private static func kept(_ key: String) -> CGFloat {
+        let v = CGFloat(UserDefaults.standard.double(forKey: key))
+        return steps.contains(v) ? v : 1
+    }
+
+    private static func next(_ now: CGFloat, _ way: Int) -> CGFloat? {
+        let j = (steps.firstIndex(of: now) ?? 2) + way
+        return steps.indices.contains(j) ? steps[j] : nil
+    }
+
+    static func buttons(_ way: Int) {
+        guard let n = next(buttons, way) else { return NSSound.beep() }
+        buttons = n
+        UserDefaults.standard.set(Double(n), forKey: "scale.buttons")
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    static func text(_ way: Int) {
+        guard let n = next(text, way) else { return NSSound.beep() }
+        text = n
+        UserDefaults.standard.set(Double(n), forKey: "scale.text")
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+}
 
 func open(_ corner: Corner) {
     let places = ["/Applications/ReSpace/\(corner.app).app", "/Applications/\(corner.app).app"]
@@ -1139,6 +1181,7 @@ enum DeskKey: String, CaseIterable {
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
     case rename1, rename2, rename3, rename4
+    case wordsBigger, wordsSmaller, buttonsBigger, buttonsSmaller
 
     /// its line in the popup
     var title: String {
@@ -1180,6 +1223,8 @@ enum DeskKey: String, CaseIterable {
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers (in an app, its side pieces): left / right"
         case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
         case .rename1, .rename2, .rename3, .rename4: "the button in that corner renamed (four characters)"
+        case .wordsBigger, .wordsSmaller: "the desk's words bigger / smaller (in an app, its own)"
+        case .buttonsBigger, .buttonsSmaller: "the corner words bigger / smaller (in an app, its side buttons)"
         }
     }
 
@@ -1198,7 +1243,7 @@ enum DeskKey: String, CaseIterable {
     }
 
     /// only with nothing but the desk in front (a letter alone: anywhere else it is typed)
-    var deskOnly: Bool { [.openFile, .openSurf, .openTerm, .openNote].contains(self) }
+    var deskOnly: Bool { [.openFile, .openSurf, .openTerm, .openNote, .wordsBigger, .wordsSmaller, .buttonsBigger, .buttonsSmaller].contains(self) }
 
     var standard: Shortcut {
         let cmd: CGEventFlags = .maskCommand, cmdShift: CGEventFlags = [.maskCommand, .maskShift]
@@ -1212,8 +1257,8 @@ enum DeskKey: String, CaseIterable {
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
         case .stillWallpaper: return Shortcut(key: kVK_ANSI_M, flags: cmdShift)
         case .blurWallpaper: return Shortcut(key: kVK_ANSI_B, flags: cmdShift)
-        case .plusMarks: return Shortcut(key: kVK_ANSI_Equal, flags: cmd)
-        case .flush: return Shortcut(key: kVK_ANSI_Minus, flags: cmd)
+        case .plusMarks: return Shortcut(key: kVK_ANSI_Equal, flags: ctrlAlt)
+        case .flush: return Shortcut(key: kVK_ANSI_Minus, flags: ctrlAlt)
         case .almostFull: return Shortcut(key: kVK_ANSI_0, flags: cmd)
         case .tiling: return Shortcut(key: kVK_ANSI_Period, flags: cmd)
         case .nextArrangement: return Shortcut(key: kVK_Space, flags: ctrlAlt)
@@ -1264,6 +1309,10 @@ enum DeskKey: String, CaseIterable {
         case .rename2: return Shortcut(key: kVK_ANSI_2, flags: ctrlAlt)
         case .rename3: return Shortcut(key: kVK_ANSI_3, flags: ctrlAlt)
         case .rename4: return Shortcut(key: kVK_ANSI_4, flags: ctrlAlt)
+        case .wordsBigger: return Shortcut(key: kVK_ANSI_Equal, flags: cmd)
+        case .wordsSmaller: return Shortcut(key: kVK_ANSI_Minus, flags: cmd)
+        case .buttonsBigger: return Shortcut(key: kVK_ANSI_Equal, flags: cmdShift)
+        case .buttonsSmaller: return Shortcut(key: kVK_ANSI_Minus, flags: cmdShift)
         }
     }
 
@@ -1355,12 +1404,16 @@ enum DeskKey: String, CaseIterable {
         case .rename2: DeskWords.renameAt(1)
         case .rename3: DeskWords.renameAt(2)
         case .rename4: DeskWords.renameAt(3)
+        case .wordsBigger: DeskScale.text(1)
+        case .wordsSmaller: DeskScale.text(-1)
+        case .buttonsBigger: DeskScale.buttons(1)
+        case .buttonsSmaller: DeskScale.buttons(-1)
         }
     }
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌘= plus marks, ⌘- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌘L lock screen, ⌃⌥= plus marks, ⌃⌥- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘6 an arrangement; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -1879,7 +1932,7 @@ final class Tiler {
         }
     }
 
-    /// Flush (⌘-): no room between the windows, and only the outer corners of them all rounded, as one window
+    /// Flush (⌃⌥-): no room between the windows, and only the outer corners of them all rounded, as one window
     var flush = UserDefaults.standard.bool(forKey: "flushTiles") {
         didSet {
             UserDefaults.standard.set(flush, forKey: "flushTiles")
@@ -3013,7 +3066,7 @@ func appStripRoom(_ screen: NSScreen) -> CGFloat {
     return screen.frame.maxY - screen.visibleFrame.maxY < 1 ? NSStatusBar.system.thickness : 0
 }
 
-private let appWordFont = NSFont(name: "NotoSansJP-Regular", size: 15) ?? .systemFont(ofSize: 15, weight: .light)
+private var appWordFont: NSFont { NSFont(name: "NotoSansJP-Regular", size: 15 * DeskScale.text) ?? .systemFont(ofSize: 15 * DeskScale.text, weight: .light) }
 
 func appWord(_ corner: Corner, color: NSColor) -> NSAttributedString {
     NSAttributedString(string: corner.word, attributes: [.font: appWordFont, .kern: 0.4 * appWordFont.pointSize, .foregroundColor: color])
@@ -3278,8 +3331,8 @@ final class TimeView: DeskView {
     }
 
     /// the desk's letters, small, the figures a little apart
-    private static let font: NSFont = NSFont(descriptor: letterFont.fontDescriptor, size: 13) ?? .systemFont(ofSize: 13, weight: .light)
-    private static let step: CGFloat = 11
+    private static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.text) ?? .systemFont(ofSize: 13, weight: .light) }
+    private static var step: CGFloat { 11 * DeskScale.text }
 
     override func draw(_ dirtyRect: NSRect) {
         let mid = bounds.midY
@@ -5041,11 +5094,11 @@ final class SettingsPopup: Popup {
         desk.append(choiceRow("Arrangement", arrangements.map(\.title), arrangements.firstIndex(of: Tiler.shared.arrangement) ?? 0,
                               indent: 18, note: "⌘1…⌘6") { Tiler.shared.choose(arrangements[$0]) })
         desk.append(toggleRow("Almost full", Tiler.shared.almostFull, indent: 18, note: "⌘0") { Tiler.shared.almostFull = $0 })
-        desk.append(toggleRow("Flush", Tiler.shared.flush, indent: 18, note: "⌘-") { Tiler.shared.flush = $0 })
+        desk.append(toggleRow("Flush", Tiler.shared.flush, indent: 18, note: "⌃⌥-") { Tiler.shared.flush = $0 })
         desk += [
             toggleRow("Ink cursors", InkCursors.on) { InkCursors.on = $0 },
             toggleRow("Dark appearance", Appearance.dark, note: "⌘⇧T") { if $0 != Appearance.dark { Appearance.toggle() } },
-            toggleRow("Plus marks", PlusMarks.on, note: "⌘=") { PlusMarks.on = $0 },
+            toggleRow("Plus marks", PlusMarks.on, note: "⌃⌥=") { PlusMarks.on = $0 },
             toggleRow("Open at login", SMAppService.mainApp.status == .enabled) { on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
                     SMAppService.openSystemSettingsLoginItems()
@@ -5428,6 +5481,11 @@ final class Desk: NSObject, NSApplicationDelegate {
             self?.placePieces()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(languageChanged), name: Language.changed, object: nil)
+        // the letters bigger or smaller (⌘= ⌘-, ⌘⇧= ⌘⇧-): the desk laid out and written again
+        NotificationCenter.default.addObserver(forName: DeskScale.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.layout()
+            self?.redrawWords()
+        }
         // a corner word typed anew (a right click on it): its column as long as it, written again
         NotificationCenter.default.addObserver(forName: DeskWords.changed, object: nil, queue: .main) { [weak self] _ in
             self?.layout()

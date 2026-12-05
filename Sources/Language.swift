@@ -186,6 +186,8 @@ private let japaneseWords: [String: String] = [
     "the folder a favourite, or no more": "フォルダをお気に入りに / 外す",
     "mark it with a shape": "形で印を付ける",
     "the button in that corner renamed (four characters)": "その隅のボタンの名前を変える（四文字）",
+    "the desk's words bigger / smaller (in an app, its own)": "デスクの文字を大きく / 小さく（アプリでは自分の）",
+    "the corner words bigger / smaller (in an app, its side buttons)": "四隅の文字を大きく / 小さく（アプリでは横のボタン）",
     "the wave (in an app, its title): top / foot": "波（アプリではタイトル）：上 / 下",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",
     "Drawing": "絵",
