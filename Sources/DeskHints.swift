@@ -113,6 +113,7 @@ enum DeskHints {
             let r = inside.offsetBy(dx: w.frame.minX - screen.frame.minX, dy: w.frame.minY - screen.frame.minY)
             return HintBoard.Target(rect: r, hint: hint)
         }
+        HintBoard.shade = 0
         let top = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         top.isOpaque = false
         top.backgroundColor = .clear
