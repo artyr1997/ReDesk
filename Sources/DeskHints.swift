@@ -85,6 +85,11 @@ enum DeskHints {
         } else {
             layer.backgroundColor = NSColor.black.cgColor
         }
+        // a little darker, for the sign in the middle to stand out white
+        let dusk = CALayer()
+        dusk.frame = layer.bounds
+        dusk.backgroundColor = NSColor(white: 0, alpha: 0.28).cgColor
+        layer.addSublayer(dusk)
         view.layer = layer
         view.wantsLayer = true
         coverWindow.contentView = view
@@ -123,6 +128,7 @@ enum DeskHints {
         let b = HintBoard(frame: NSRect(origin: .zero, size: screen.frame.size), targets: targets,
                           nameFont: Popup.noto(11), wordsFont: Popup.kurale(13))
         b.onClick = { hide() }
+        b.sign = Bundle.main.image(forResource: "sign")
         top.contentView = b
         top.setFrame(screen.frame, display: true)
         top.orderFrontRegardless()
