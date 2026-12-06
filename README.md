@@ -33,7 +33,8 @@
 
 ## What it does
 
-- **Tiling**: The apps' windows share the middle of the screen and glide when moved: layouts on ⌘1…⌘9, the golden spiral among them, your own made and renamed in ⌘L; Flush joins them into one glass.
+- **Tiling**: The apps' windows share the middle of the screen and glide when moved: layouts on ⌘1…⌘9, the golden spiral among them, your own made and renamed in ⌘L.
+- **Monolith**: ⌃⌥-: two windows of one app side by side become one, tied together: a list of notes beside the note (ReNote), search results beside the page they open (ReSurf), a folder beside the file it shows or plays (ReFile), the history beside the conversation, or a chat that sees the terminal (ReTerm). Their side buttons go; windows of different apps never join.
 - **Every screen**: An external display tiled too, each screen its own spacing; ⌃⌥O sends a window across.
 - **Spacing**: fn and the arrows move the edges: the desk's, or the windows' of the app in front; with A held, every app the same.
 - **Desktops**: Desktops of its own, one above another.
@@ -93,7 +94,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘1 … ⌘6 | an arrangement |
 | ⌃⌥Space | next arrangement |
 | ⌃⌥↩ | the window becomes the main one |
-| ⌃⌥- / ⌘0 / ⌃⌥= | flush / almost full / plus marks |
+| ⌃⌥- / ⌘0 / ⌃⌥= | monolith / almost full / plus marks |
 | ⌘= / ⌘- | words bigger / smaller (the desk's, or the app's in front) |
 | ⌘⇧= / ⌘⇧- | corner words / side buttons bigger / smaller |
 | ⌃⌥P | pin the window to its place |

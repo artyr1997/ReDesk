@@ -1197,7 +1197,7 @@ enum DeskKey: String, CaseIterable {
         case .stillWallpaper: "video wallpaper still / moving"
         case .blurWallpaper: "blur the wallpaper on / off"
         case .plusMarks: "plus marks on / off"
-        case .flush: "flush on / off"
+        case .flush: "monolith on / off: two windows of one app side by side join as one"
         case .almostFull: "almost full on / off"
         case .tiling: "tiling on / off"
         case .nextArrangement: "next arrangement"
@@ -1367,7 +1367,7 @@ enum DeskKey: String, CaseIterable {
         case .stillWallpaper: LiveWallpaper.shared.frozen.toggle(); CommandKeys.refreshSettings()
         case .blurWallpaper: WallpaperBlur.on.toggle(); CommandKeys.refreshSettings()
         case .plusMarks: PlusMarks.on.toggle(); CommandKeys.refreshSettings()
-        case .flush: Tiler.shared.flush.toggle(); CommandKeys.refreshSettings()
+        case .flush: Tiler.shared.monolith.toggle(); CommandKeys.refreshSettings()
         case .almostFull: Tiler.shared.almostFull.toggle(); CommandKeys.refreshSettings()
         case .tiling: Tiler.shared.on.toggle(); CommandKeys.refreshSettings()
         case .nextArrangement: Tiler.shared.nextArrangement()
@@ -1422,7 +1422,7 @@ enum DeskKey: String, CaseIterable {
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌃⌘L lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌃⌘L lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- monolith,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘9 a layout; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -1618,49 +1618,51 @@ enum CommandKeys {
 // Moving other apps' windows takes the Accessibility permission, asked for when tiling is turned on.
 
 let tiledApps: Set<String> = Set(corners.map(\.bundle))
-/// between the windows: none while Flush (they make one window), else 10
-var tileGap: CGFloat { Tiler.shared.flush ? 0 : edgeGap }
+/// between the windows (Monolith closes it only between the two windows it joins)
+var tileGap: CGFloat { edgeGap }
 /// from the screen's edges in Almost Full
 let edgeGap: CGFloat = 10
 
-/// Flush: which of each window's corners are rounded (only the outer ones of the whole) and which of its
-/// edges touch another window, told to its app (a distributed notification, as Hide / Show Windows), which
-/// rounds only those corners and draws no rim along those edges. Bits: corners 1 top left, 2 top right,
-/// 4 bottom left, 8 bottom right; edges 1 top, 2 right, 4 bottom, 8 left.
+/// Which of each window's corners are rounded and which of its edges touch another window, told to its app (a
+/// distributed notification, as Hide / Show Windows), which rounds only those corners and draws no rim along
+/// those edges. Bits: corners 1 top left, 2 top right, 4 bottom left, 8 bottom right; edges 1 top, 2 right,
+/// 4 bottom, 8 left. A window joined to another (Monolith) is told that one's place too (px, py, pw, ph),
+/// whether it leads (left of it, or over it) and the way they stand (across, down): the app ties the two.
 enum WindowJoins {
     static let name = Notification.Name("com.artursavytskyi.re.corners")
 
     /// `pinned`: the windows pinned to their places (⌃⌥P), which write P in their top left corner.
-    /// `shared`: ReDesk lays one glass under them all (GlassBackdrop): each window drops its own.
-    static func tell(_ windows: [(element: AXUIElement, frame: NSRect)], separate: Bool, pinned: [AXUIElement] = [], shared: Bool = false) {
+    /// `joined`: false when no window may be joined (tiling off)
+    static func tell(_ windows: [(element: AXUIElement, frame: NSRect)], joined: Bool = true, pinned: [AXUIElement] = []) {
         guard let top = NSScreen.screens.first?.frame.maxY else { return }
+        let pairs = joined ? Monolith.pairs(windows.map(\.element), windows.map(\.frame)) : []
         for (i, (element, r)) in windows.enumerated() {
             var pid: pid_t = 0
             guard AXUIElementGetPid(element, &pid) == .success else { continue }
-            let others = windows.enumerated().filter { $0.offset != i }.map(\.element.frame)
             var corners = 15, edges = 0
-            if !separate {
-                let near: CGFloat = 2
-                func touched(_ p: CGPoint) -> Bool {
-                    others.contains { p.x >= $0.minX - near && p.x <= $0.maxX + near && p.y >= $0.minY - near && p.y <= $0.maxY + near }
-                }
-                corners = 0
-                if !touched(CGPoint(x: r.minX, y: r.maxY)) { corners |= 1 }
-                if !touched(CGPoint(x: r.maxX, y: r.maxY)) { corners |= 2 }
-                if !touched(CGPoint(x: r.minX, y: r.minY)) { corners |= 4 }
-                if !touched(CGPoint(x: r.maxX, y: r.minY)) { corners |= 8 }
-                func overlap(_ a0: CGFloat, _ a1: CGFloat, _ b0: CGFloat, _ b1: CGFloat) -> Bool { min(a1, b1) - max(a0, b0) > near }
-                for o in others {
-                    if abs(o.minY - r.maxY) <= near && overlap(r.minX, r.maxX, o.minX, o.maxX) { edges |= 1 }
-                    if abs(o.minX - r.maxX) <= near && overlap(r.minY, r.maxY, o.minY, o.maxY) { edges |= 2 }
-                    if abs(o.maxY - r.minY) <= near && overlap(r.minX, r.maxX, o.minX, o.maxX) { edges |= 4 }
-                    if abs(o.maxX - r.minX) <= near && overlap(r.minY, r.maxY, o.minY, o.maxY) { edges |= 8 }
-                }
-            }
-            // the window's place as the apps see it: from the top left of the main screen, in points
             let pin = pinned.contains { CFEqual($0, element) } ? 1 : 0
-            let info: [String: Any] = ["pid": Int(pid), "corners": corners, "edges": edges, "pinned": pin, "shared": shared ? 1 : 0,
+            // the window's place as the apps see it: from the top left of the main screen, in points
+            var info: [String: Any] = ["pid": Int(pid), "pinned": pin, "shared": 0,
                                        "x": Double(r.minX), "y": Double(top - r.maxY), "w": Double(r.width), "h": Double(r.height)]
+            if let p = pairs.first(where: { $0.lead == i || $0.trail == i }) {
+                let lead = p.lead == i
+                let o = windows[lead ? p.trail : p.lead].frame
+                switch (p.way, lead) {
+                case (.across, true): corners = 1 | 4; edges = 2
+                case (.across, false): corners = 2 | 8; edges = 8
+                case (.down, true): corners = 1 | 2; edges = 4
+                case (.down, false): corners = 4 | 8; edges = 1
+                }
+                info["shared"] = 1
+                info["lead"] = lead ? 1 : 0
+                info["way"] = p.way == .across ? "across" : "down"
+                info["px"] = Double(o.minX)
+                info["py"] = Double(top - o.maxY)
+                info["pw"] = Double(o.width)
+                info["ph"] = Double(o.height)
+            }
+            info["corners"] = corners
+            info["edges"] = edges
             DistributedNotificationCenter.default().postNotificationName(name, object: nil, userInfo: info, deliverImmediately: true)
         }
     }
@@ -1810,11 +1812,10 @@ func setFrame(of window: AXUIElement, to r: NSRect, size resize: Bool = true, ex
 }
 
 /// The place a dragged window would go: a soft frame over it, above the windows.
-/// Glass windows joined (Flush): one glass under them all, so they are one, with no seams where they meet
+/// Two windows joined (Monolith): one glass under both, so they are one, with no seams where they meet
 /// (each window's own blur ends at its edges). A window just under the others (the normal level less one),
 /// the system's dark blur of what is behind, square as the windows on glass are; clicks go through.
 final class GlassBackdrop {
-    static let shared = GlassBackdrop()
     private let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
     private(set) var shown = false
 
@@ -1937,10 +1938,10 @@ final class Tiler {
         }
     }
 
-    /// Flush (⌃⌥-): no room between the windows, and only the outer corners of them all rounded, as one window
-    var flush = UserDefaults.standard.bool(forKey: "flushTiles") {
+    /// Monolith (⌃⌥-): two windows of one app side by side joined as one, tied together (Monolith)
+    var monolith = UserDefaults.standard.bool(forKey: "flushTiles") {
         didSet {
-            UserDefaults.standard.set(flush, forKey: "flushTiles")
+            UserDefaults.standard.set(monolith, forKey: "flushTiles")
             retile()
             NotificationCenter.default.post(name: .arrangementChanged, object: nil)
         }
@@ -1986,8 +1987,6 @@ final class Tiler {
     /// tiled in that screen's middle in the same arrangement, without pins or resized shares (the main
     /// screen's turn is `order`).
     private var others: [Int: [TiledWindow]] = [:]
-    /// the other screens' glass under their windows in Flush, one each
-    private var otherGlass: [Int: GlassBackdrop] = [:]
 
     /// a window in another screen's turn
     private func isElsewhere(_ window: TiledWindow) -> Bool { others.values.contains { $0.contains(window) } }
@@ -2046,7 +2045,7 @@ final class Tiler {
         return others.flatMap { k, list -> [(TiledWindow, NSRect)] in
             guard k < screens.count, !list.isEmpty else { return [] }
             let frames = arrangement.frames(count: list.count, in: area(of: screens[k]), shares: shares[otherKey(k, list.count)] ?? [:]).map(\.integral)
-            return Array(zip(list, frames))
+            return Array(zip(list, Monolith.close(frames, list.map(\.element))))
         }
     }
 
@@ -2170,11 +2169,10 @@ final class Tiler {
         timer?.invalidate()
         timer = nil
         overlay.hide()
-        GlassBackdrop.shared.hide()
-        otherGlass.values.forEach { $0.hide() }
-        // no longer tiled: every window round again, on every screen
+        Monolith.clear()
+        // no longer tiled: every window round again, on every screen, none joined
         let all = order + others.values.flatMap { $0 }
-        WindowJoins.tell(all.compactMap { w in frame(of: w.element).map { (w.element, $0) } }, separate: true)
+        WindowJoins.tell(all.compactMap { w in frame(of: w.element).map { (w.element, $0) } }, joined: false)
     }
 
     private func tick() {
@@ -2407,7 +2405,8 @@ final class Tiler {
 
     private func places() -> [NSRect] {
         guard let area = tilingArea() else { return [] }
-        return arrangement.frames(count: order.count, in: area, shares: shares[sharesKey] ?? [:]).map(\.integral)
+        let raw = arrangement.frames(count: order.count, in: area, shares: shares[sharesKey] ?? [:]).map(\.integral)
+        return Monolith.close(raw, order.map(\.element))
     }
 
     /// A window being resized: the others follow at once.
@@ -2524,21 +2523,22 @@ final class Tiler {
         return changed
     }
 
-    /// Glass windows joined as one (Flush, side by side): one glass under them all (GlassBackdrop)
-    private var sharedGlass: Bool { on && flush && !arrangement.stacks && order.count > 1 }
+    /// the glass under each pair Monolith joins: the main screen's and the others'
+    private func layGlass(_ elsewhere: [(TiledWindow, NSRect)]) {
+        var wholes = Monolith.wholes(order.map(\.element), slots)
+        for list in others.values {
+            let placed = elsewhere.filter { list.contains($0.0) }
+            wholes += Monolith.wholes(placed.map(\.0.element), placed.map(\.1))
+        }
+        Monolith.lay(wholes)
+    }
 
     func retile() {
         guard on, AXIsProcessTrusted() else { return }
         remember()
         slots = places()
-        if sharedGlass, let first = slots.first {
-            GlassBackdrop.shared.show(slots.dropFirst().reduce(first) { $0.union($1) }, duration: 0.32)
-        } else {
-            GlassBackdrop.shared.hide()
-        }
-        // each app told which of its corners to round (all, but while Flush); stacked, each window is alone
-        WindowJoins.tell(zip(order, slots).map { ($0.element, $1) }, separate: !flush || arrangement.stacks,
-                         pinned: pinned.keys.map(\.element), shared: sharedGlass)
+        // each app told which of its corners to round, and which of its windows is joined to which
+        WindowJoins.tell(zip(order, slots).map { ($0.element, $1) }, pinned: pinned.keys.map(\.element))
         var moves = zip(order, slots).compactMap { window, to in
             frame(of: window.element).map { Move(window: window, from: $0, to: to) }
         }
@@ -2546,22 +2546,11 @@ final class Tiler {
         refreshOthers()
         let elsewhere = otherPlaces()
         moves += elsewhere.compactMap { window, to in frame(of: window.element).map { Move(window: window, from: $0, to: to) } }
-        // each other screen as the main one: in Flush one glass under its windows, which drop their own
-        for k in Set(otherGlass.keys).union(others.keys) {
-            let list = others[k] ?? []
+        for list in others.values {
             let placed = elsewhere.filter { list.contains($0.0) }
-            let joined = on && flush && !arrangement.stacks && placed.count > 1
-            if joined, let first = placed.first?.1 {
-                (otherGlass[k] ?? { let g = GlassBackdrop(); otherGlass[k] = g; return g }())
-                    .show(placed.dropFirst().reduce(first) { $0.union($1.1) }, duration: 0.32)
-            } else {
-                otherGlass[k]?.hide()
-            }
-            if !placed.isEmpty {
-                WindowJoins.tell(placed.map { ($0.0.element, $0.1) }, separate: !flush || arrangement.stacks,
-                                 pinned: pinned.keys.map(\.element), shared: joined)
-            }
+            if !placed.isEmpty { WindowJoins.tell(placed.map { ($0.0.element, $0.1) }, pinned: pinned.keys.map(\.element)) }
         }
+        layGlass(elsewhere)
         animate(moves)
     }
 
@@ -2577,20 +2566,18 @@ final class Tiler {
             // again where they now are: an app takes the word only for the place its window is in. Each screen told
             // on its own, all its windows (who touches whom), with its own glass: the main screen's shared glass is
             // not the other screens' (with fewer than two windows on the main one, theirs was taken for none)
-            let separate = !self.flush || self.arrangement.stacks
             let pins = self.pinned.keys.map(\.element)
             guard self.on else {
-                return WindowJoins.tell(moves.map { ($0.window.element, $0.to) }, separate: separate, pinned: pins, shared: false)
+                return WindowJoins.tell(moves.map { ($0.window.element, $0.to) }, joined: false, pinned: pins)
             }
             if self.slots.count == self.order.count, !self.order.isEmpty {
-                WindowJoins.tell(zip(self.order, self.slots).map { ($0.element, $1) }, separate: separate, pinned: pins, shared: self.sharedGlass)
+                WindowJoins.tell(zip(self.order, self.slots).map { ($0.element, $1) }, pinned: pins)
             }
             let elsewhere = self.otherPlaces()
             for list in self.others.values {
                 let placed = elsewhere.filter { list.contains($0.0) }
                 guard !placed.isEmpty else { continue }
-                let joined = self.flush && !self.arrangement.stacks && placed.count > 1
-                WindowJoins.tell(placed.map { ($0.0.element, $0.1) }, separate: separate, pinned: pins, shared: joined)
+                WindowJoins.tell(placed.map { ($0.0.element, $0.1) }, pinned: pins)
             }
         }
         let still = moves.allSatisfy { $0.from.integral == $0.to }
@@ -5121,7 +5108,7 @@ final class SettingsPopup: Popup {
         desk.append(choiceRow("Arrangement", arrangements.map(\.title), arrangements.firstIndex(of: Tiler.shared.arrangement) ?? 0,
                               indent: 18, note: "⌘1…⌘9, ⌘L") { Tiler.shared.choose(arrangements[$0]) })
         desk.append(toggleRow("Almost full", Tiler.shared.almostFull, indent: 18, note: "⌘0") { Tiler.shared.almostFull = $0 })
-        desk.append(toggleRow("Flush", Tiler.shared.flush, indent: 18, note: "⌃⌥-") { Tiler.shared.flush = $0 })
+        desk.append(toggleRow("Monolith", Tiler.shared.monolith, indent: 18, note: "⌃⌥-") { Tiler.shared.monolith = $0 })
         desk += [
             toggleRow("Ink cursors", InkCursors.on) { InkCursors.on = $0 },
             toggleRow("Dark appearance", Appearance.dark, note: "⌘⇧T") { if $0 != Appearance.dark { Appearance.toggle() } },
