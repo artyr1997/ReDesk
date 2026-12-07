@@ -66,9 +66,9 @@ final class GuidePopup: Popup {
               words: "The window with the focus has a diamond. Give the focus to the desk, and back.",
               parts: [("A", "the focus")],
               keys: { [(key(.focusDesk), "the window / the desk")] }, period: 5, scene: GuideScenes.focus),
-        Slide(title: "Monolith, almost full",
-              words: "Monolith joins two windows of one app side by side into one: a list and what it lists, tied together. Almost full lets the windows take the whole screen.",
-              keys: { [(key(.flush), "monolith"), (key(.almostFull), "almost full")] }, period: 8, scene: GuideScenes.flush),
+        Slide(title: "Flush, almost full",
+              words: "Flush joins the windows into one glass. Almost full lets them take the whole screen.",
+              keys: { [(key(.flush), "flush"), (key(.almostFull), "almost full")] }, period: 8, scene: GuideScenes.flush),
         Slide(title: "Wallpapers, desktops",
               words: "Step through your wallpapers. Each desktop keeps its own windows; take one along.",
               parts: [("A", "wallpapers"), ("B", "desktops")],
@@ -1125,7 +1125,7 @@ enum GuideScenes {
         p.box(r, 0.25, 1.5)
         p.box(r, 0.3, 1.5)
         p.text("SETTINGS", NSPoint(x: r.minX + 180, y: r.maxY - 60), 20, 0.85, kern: 8)
-        for (i, row) in ["TILE WINDOWS", "ALMOST FULL", "MONOLITH", "PLUS MARKS", "INK CURSORS"].enumerated() {
+        for (i, row) in ["TILE WINDOWS", "ALMOST FULL", "FLUSH", "PLUS MARKS", "INK CURSORS"].enumerated() {
             let y = r.maxY - 140 - CGFloat(i) * 64
             p.text(row, NSPoint(x: r.minX + 180, y: y), 14, 0.65, kern: 3)
             let on = i == 2 ? t.truncatingRemainder(dividingBy: 3) > 1.5 : i % 2 == 0
@@ -1133,7 +1133,7 @@ enum GuideScenes {
         }
         p.line(NSPoint(x: r.midX, y: r.minY + 40), NSPoint(x: r.midX, y: r.maxY - 40), 0.15, 1)
         p.text("KEYS", NSPoint(x: r.midX + 260, y: r.maxY - 60), 20, 0.85, kern: 8)
-        p.text("MONOLITH", NSPoint(x: r.midX + 160, y: r.maxY - 160), 14, 0.65, kern: 3)
+        p.text("FLUSH", NSPoint(x: r.midX + 160, y: r.maxY - 160), 14, 0.65, kern: 3)
         p.key(t > 3.0 ? "⌃⌥F" : "⌃⌥-", NSPoint(x: r.midX + 380, y: r.maxY - 160), down: max(press(t, 1.2, 0.2), press(t, 2.9, 0.2)), size: 18)
         p.text("TILING", NSPoint(x: r.midX + 160, y: r.maxY - 250), 14, 0.65, kern: 3)
         p.key("⌘.", NSPoint(x: r.midX + 380, y: r.maxY - 250), size: 18)
