@@ -6,7 +6,7 @@ import IOKit
 import IOKit.ps
 
 // ── the dashboard ──
-// ⌃⌥D (anywhere): a popup in the desk's look, the Mac as it is now, every second while it is open. Three
+// ⌘⇧D (anywhere): a popup in the desk's look, the Mac as it is now, every second while it is open. Three
 // columns: the processors and the memory, the disk and the battery, Wi-Fi (its network, how fast, the ones
 // near to join with a click); under them how long the Mac has been on and what works it hardest. Drawn in the
 // desk's ink: spaced small captions, a large figure, thin bars as the desk's gauges, the last minute as a line.

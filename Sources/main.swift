@@ -440,7 +440,12 @@ enum Wallpapers {
         stills.appendingPathComponent(video.lastPathComponent + ".jpg")
     }
 
+    /// the one just set: the Mac tells of a new wallpaper only a while after it is set, and till then the
+    /// dashes (and a step from them) would go by the one before
+    private static var justShown: (index: Int, at: Date)?
+
     static var current: Int? {
+        if let j = justShown, Date().timeIntervalSince(j.at) < 4, all.indices.contains(j.index) { return j.index }
         guard let screen = NSScreen.screens.first,
               let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
         // by name: the same picture may have been set from the repo's folder rather than the app's
@@ -451,6 +456,7 @@ enum Wallpapers {
     static func show(_ index: Int, fading duration: Double = Crossfade.duration) {
         guard all.indices.contains(index) else { return }
         let url = all[index]
+        justShown = (index, Date())
         UserDefaults.standard.set(url.lastPathComponent, forKey: chosenKey)
         // what is on the desktop now stays over the new wallpaper a moment, then fades away
         let old = LiveWallpaper.shared.url != nil ? LiveWallpaper.shared.handOver() : (windows: Crossfade.cover(), video: [])
@@ -1255,8 +1261,8 @@ enum DeskKey: String, CaseIterable {
         case .keys: return Shortcut(key: kVK_ANSI_Slash, flags: cmd)
         case .guide: return Shortcut(key: kVK_ANSI_G, flags: cmd)
         case .hints: return Shortcut(key: kVK_ANSI_I, flags: cmd)
-        case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: ctrlAlt)
-        case .lock: return Shortcut(key: kVK_ANSI_L, flags: [.maskCommand, .maskControl])
+        case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: cmdShift)
+        case .lock: return Shortcut(key: kVK_Escape, flags: cmd)
         case .layouts: return Shortcut(key: kVK_ANSI_L, flags: cmd)
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
         case .stillWallpaper: return Shortcut(key: kVK_ANSI_M, flags: cmdShift)
@@ -1325,7 +1331,7 @@ enum DeskKey: String, CaseIterable {
 
     /// pressed with any app in front (a hot key); the others only with the desk or a Re app in front
     var anywhere: Bool {
-        [.dashboard, .appearance, .stillWallpaper, .blurWallpaper, .nextArrangement, .promote, .pin, .otherScreen, .focusDesk].contains(self)
+        [.dashboard, .lock, .appearance, .stillWallpaper, .blurWallpaper, .nextArrangement, .promote, .pin, .otherScreen, .focusDesk].contains(self)
     }
 
     var shortcut: Shortcut {
@@ -1422,7 +1428,7 @@ enum DeskKey: String, CaseIterable {
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌃⌘L lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌘Esc lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌥- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘9 a layout; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -3962,7 +3968,7 @@ final class DeskWindow: NSWindow {
 
 
 // ── the lock screen ──
-// ⌃⌘L, or a few minutes with nothing touched: the desk's own screen over everything — the wallpaper
+// ⌘Esc, or a few minutes with nothing touched: the desk's own screen over everything — the wallpaper
 // (a video one moving) — until the Mac's password is typed into its own field (UNLOCK clicked, Return or
 // any letter opens it; tried against the account with OpenDirectory, no Touch ID, no system prompt). It is
 // a window over a Mac still unlocked, so after a while on it the Mac's own lock comes too; unlocking that
@@ -4365,7 +4371,7 @@ final class LockScreen {
 
     var shown: Bool { !windows.isEmpty }
 
-    /// minutes with nothing touched before it comes (0: only ⌃⌘L)
+    /// minutes with nothing touched before it comes (0: only ⌘Esc)
     var idleMinutes: Double {
         UserDefaults.standard.object(forKey: "lockAfterMinutes") as? Double ?? 5
     }
@@ -5142,7 +5148,7 @@ final class SettingsPopup: Popup {
         wallpaper.append(toggleRow("Video wallpaper stands still", LiveWallpaper.shared.frozen, note: "⌘⇧M") { LiveWallpaper.shared.frozen = $0 })
 
         var screen: [NSView] = [
-            buttonRow("Lock screen", "Lock", note: "⌃⌘L") { [weak self] in self?.close(); LockScreen.shared.show() },
+            buttonRow("Lock screen", "Lock", note: DeskKey.lock.shortcut.text) { [weak self] in self?.close(); LockScreen.shared.show() },
             choiceRow("Look", LockLook.allCases.map(\.title), LockLook.current.rawValue, indent: 18) { LockLook.current = LockLook(rawValue: $0) ?? .classic },
             buttonRow("Guide", "Open", note: DeskKey.guide.shortcut.text) { [weak self] in self?.close(); GuidePopup.shared.show() },
             toggleRow("Guide at start", GuidePopup.atStart, indent: 18) { GuidePopup.atStart = $0 },
