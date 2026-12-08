@@ -1,6 +1,7 @@
 import AppKit
 
-/// Plus (an experiment, Settings › Plus marks): every window's corners marked with a thin +, as a print's
+/// Plus (an experiment, Settings › Plus marks): the Re apps' windows' corners marked with a thin + (other
+/// apps' windows none, though they still hide a corner under them), as a print's
 /// crop marks. A clear layer over the windows on each screen, which no click reaches, draws them; the
 /// windows' frames are read from the window server, twenty times a second, so the marks follow a window
 /// as it moves. A corner under another window has none.
@@ -61,22 +62,31 @@ enum PlusMarks {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return [] }
         let me = ProcessInfo.processInfo.processIdentifier
-        // front to back
-        let windows: [CGRect] = list.compactMap { info in
+        // front to back, each with whether it is a Re app's
+        var bundles: [Int32: Bool] = [:]
+        func ours(_ pid: Int32) -> Bool {
+            if let known = bundles[pid] { return known }
+            let is_ = tiledApps.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "")
+            bundles[pid] = is_
+            return is_
+        }
+        let found: [(rect: CGRect, ours: Bool)] = list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
                   (info[kCGWindowOwnerPID as String] as? Int32) != me,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.width >= 80, rect.height >= 60
+                  rect.width >= 80, rect.height >= 60,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int32
             else { return nil }
-            return rect
+            return (rect, ours(pid))
         }
+        let windows = found.map(\.rect)
         /// which window is seen at a point: the front one there, or none (-1)
         func seen(_ p: CGPoint) -> Int { windows.firstIndex { $0.contains(p) } ?? -1 }
 
         var marks: [PlusMark] = []
-        for rect in windows {
+        for rect in found.filter(\.ours).map(\.rect) {
             for p in [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
                       CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
             where !marks.contains(where: { abs($0.point.x - p.x) < 3 && abs($0.point.y - p.y) < 3 }) {
