@@ -4652,8 +4652,9 @@ final class PowerKey {
             }
             guard let ns = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
             let key = (ns.data1 & 0xFFFF0000) >> 16
-            // subtype 1: the power key itself; subtype 8 with key 6: NX_POWER_KEY among the media keys
-            let power = ns.subtype.rawValue == 1 || (ns.subtype.rawValue == 8 && key == 6)
+            // subtype 1: the power key itself; 8 with key 6: NX_POWER_KEY among the media keys; 16: what a Mac
+            // with Touch ID sends for its button, just before it locks
+            let power = [1, 16].contains(ns.subtype.rawValue) || (ns.subtype.rawValue == 8 && key == 6)
             PowerKey.note("subtype \(ns.subtype.rawValue) data1 \(String(ns.data1, radix: 16)) \(power ? "held back" : "")")
             return power ? nil : Unmanaged.passUnretained(event)
         }
