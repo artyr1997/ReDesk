@@ -190,7 +190,7 @@ private let japaneseWords: [String: String] = [
     "the corner words bigger / smaller (in an app, its side buttons)": "四隅の文字を大きく / 小さく（アプリでは横のボタン）",
     "a layout (its number)": "レイアウト（その番号）",
     "the layouts: see, make and change them": "レイアウト：見る、作る、変える",
-    "the wave (in an app, its title): top / foot": "波（アプリではタイトル）：上 / 下",
+    "the battery (in an app, its title): top / foot": "電池（アプリではタイトル）：上 / 下",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",
     "Drawing": "絵",
     "draw": "絵を描く",

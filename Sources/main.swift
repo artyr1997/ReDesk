@@ -1,7 +1,7 @@
 // ReDesk: the Re apps and a few quiet gauges on the desktop.
 // Corners: the apps as words (a click opens one). Top: the wallpapers, pictures and videos, as dots in a row
 // (wallpapers/Light or wallpapers/Dark, as the Mac's appearance is). Left edge: ReDesk's own desktops.
-// Top: the time. Bottom: a wave while sound plays (the two trade places, ⌃⌥↑ / ↓).
+// Top: the time. Bottom: the battery's charge (the two trade places, ⌃⌥↑ / ↓).
 // Tiling (optional): the Re apps' windows share the middle of the desk, between the gauges.
 // Keys: on the desk and in the Re apps ⌘ arrows move the focus between windows, ⌥← / ⌥→ step the
 // wallpapers, ⌥↑ / ⌥↓ the desktops, ⌘1…⌘9 pick a layout (CommandKeys); ⌘⇧T switches the Mac
@@ -1229,7 +1229,7 @@ enum DeskKey: String, CaseIterable {
         case .openTerm: "ReTerm"
         case .openNote: "ReNote"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers (in an app, its side pieces): left / right"
-        case .pieceUp, .pieceDown: "the wave (in an app, its title): top / foot"
+        case .pieceUp, .pieceDown: "the battery (in an app, its title): top / foot"
         case .rename1, .rename2, .rename3, .rename4: "the button in that corner renamed (four characters)"
         case .wordsBigger, .wordsSmaller: "the desk's words bigger / smaller (in an app, its own)"
         case .buttonsBigger, .buttonsSmaller: "the corner words bigger / smaller (in an app, its side buttons)"
@@ -3359,8 +3359,8 @@ final class TimeView: DeskView {
     }
 
     /// the desk's letters, small, the figures a little apart
-    private static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.text) ?? .systemFont(ofSize: 13, weight: .light) }
-    private static var step: CGFloat { 11 * DeskScale.text }
+    static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.text) ?? .systemFont(ofSize: 13, weight: .light) }
+    static var step: CGFloat { 11 * DeskScale.text }
 
     override func draw(_ dirtyRect: NSRect) {
         let mid = bounds.midY
@@ -3391,6 +3391,42 @@ final class TimeView: DeskView {
 
     override func menuItems() -> [NSMenuItem] {
         [NSMenuItem(title: DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .short), action: nil, keyEquivalent: "")]
+    }
+}
+
+/// The battery where the wave was: its charge, a number and %, in the time's letters, nothing else (none on a
+/// Mac without a battery).
+final class ChargeView: DeskView {
+    private var shown = ""
+    private var timer: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        update()
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.update() }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update() {
+        let now = batteryLevel().map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+        if now != shown { shown = now; needsDisplay = true }
+    }
+
+    var inkRect: NSRect {
+        guard !shown.isEmpty else { return .zero }
+        let w = CGFloat(shown.count) * TimeView.step + 6, h = 18 * DeskScale.text
+        return NSRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let chars = Array(shown)
+        let left = bounds.midX - CGFloat(chars.count) * TimeView.step / 2
+        for (i, c) in chars.enumerated() {
+            let text = NSAttributedString(string: String(c), attributes: [.font: TimeView.font, .foregroundColor: ink(c == "%" ? 0.3 : 0.5)])
+            let size = text.size()
+            text.draw(at: NSPoint(x: left + (CGFloat(i) + 0.5) * TimeView.step - size.width / 2, y: bounds.midY - size.height / 2))
+        }
     }
 }
 
@@ -5447,7 +5483,8 @@ final class Desk: NSObject, NSApplicationDelegate {
     static let showTime = true
     private let wallpapers = WallpaperView()
     private let day = DayView()
-    private let wave = WaveView()
+    /// the battery's charge where the wave was
+    private let wave = ChargeView()
     private var windows: [DeskWindow] = []
     private let strip = AppStripView()
     /// placed by showStrip(), over the strip the hidden menu bar leaves at the top of the screen
@@ -5480,9 +5517,9 @@ final class Desk: NSObject, NSApplicationDelegate {
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
         }
         waveWindow.ignoresMouseEvents = true
-        waveWindow.hint = { Hint(name: "Sound", words: "A wave while something plays. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
+        waveWindow.hint = { Hint(name: "Battery", words: "The battery's charge. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
         let wave = wave
-        waveWindow.hintRect = { wave.sounding ? NSRect(x: 0, y: 8, width: wave.bounds.width, height: max(0, wave.bounds.height - 16)) : .zero }
+        waveWindow.hintRect = { wave.inkRect }
         windows.append(waveWindow)
         // the time at the top, where the wave is not (they trade, ⌃⌥↑ / ↓); only to look at
         let timeView = TimeView(frame: .zero)
@@ -5491,7 +5528,7 @@ final class Desk: NSObject, NSApplicationDelegate {
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
         }
         timeWindow.ignoresMouseEvents = true
-        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the wave.") }
+        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
         timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
         if Self.showTime { windows.append(timeWindow) }
@@ -5529,7 +5566,8 @@ final class Desk: NSObject, NSApplicationDelegate {
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in LiveWallpaper.shared.pause() }
         workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in LiveWallpaper.shared.resume() }
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [wave] _ in wave.set(playing: othersPlaying()) }
+        // the charge at once when the power changes (plugged in, unplugged)
+        NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [wave] _ in wave.update() }
         if Tiler.shared.on { Tiler.shared.start() }
         NotificationCenter.default.addObserver(forName: .arrangementChanged, object: nil, queue: .main) { [weak self] _ in
             self?.showPieces()
@@ -5902,7 +5940,7 @@ if let at = CommandLine.arguments.firstIndex(of: "--render-popups"), at + 1 < Co
             .init(rect: word(rx, false, 4), hint: DeskHints.corner(corners[3])),
             .init(rect: NSRect(x: rx - 12, y: H / 2 - 40, width: 24, height: 80), hint: Hint(name: "Wallpapers", words: "A dash each, the longer one on the desk now. A click sets one; ⌥← ⌥→ step through them.")),
             .init(rect: NSRect(x: lx - 12, y: H / 2 - 24, width: 24, height: 48), hint: Hint(name: "Desktops", words: "A dash each, each with its own windows. ⌥↑ ⌥↓ go there; ⌃⌘↑ ⌃⌘↓ take the window along.")),
-            .init(rect: NSRect(x: W / 2 - 30, y: H - 40, width: 60, height: 18), hint: Hint(name: "Time", words: "The time now. ⌃⌥↑ ⌃⌥↓: it trades places with the wave.")),
+            .init(rect: NSRect(x: W / 2 - 30, y: H - 40, width: 60, height: 18), hint: Hint(name: "Time", words: "The time now. ⌃⌥↑ ⌃⌥↓: it trades places with the battery.")),
         ]
         let board = HintBoard(frame: NSRect(x: 0, y: 0, width: W, height: H), targets: t, nameFont: Popup.noto(11), wordsFont: Popup.kurale(13))
         board.show()
