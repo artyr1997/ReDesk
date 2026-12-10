@@ -4547,8 +4547,7 @@ final class LockScreen {
             context.duration = Crossfade.themeDuration
             windows.forEach { $0.animator().alphaValue = 1 }
         }
-        // once the desk is the active app: the system listens for a finger only for the active one
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.askTouch() }
+        askTouch()
         PowerKey.shared.hold()
     }
 
@@ -4558,7 +4557,6 @@ final class LockScreen {
     /// for the eye. Asked again after a wrong finger, until Touch ID itself gives up (then the password only).
     private func askTouch() {
         guard shown, !systemLocked, touch == nil, let screen = NSScreen.screens.first else { return }
-        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return }
         touch = context
