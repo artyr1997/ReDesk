@@ -1841,8 +1841,45 @@ final class GlassBackdrop {
         window.contentView = glass
     }
 
+    /// sliding with the windows to another desktop: the tiling's word waits till it is done
+    private var held = false
+
+    /// To another desktop, as the windows slide (a whole screen, `rise`, one sheet with them): the glass under
+    /// this desktop's windows goes off with them, the one under the coming ones (if they are joined) comes in
+    /// with them.
+    func slide(rise: CGFloat, to coming: NSRect?, length: Double, curve: CAMediaTimingFunction) {
+        if shown {
+            // a copy goes off with the windows leaving
+            let ghost = GlassBackdrop()
+            ghost.window.setFrame(window.frame, display: true)
+            ghost.window.orderFront(nil)
+            let from = window.frame
+            NSAnimationContext.runAnimationGroup({ c in
+                c.duration = length
+                c.timingFunction = curve
+                ghost.window.animator().setFrame(from.offsetBy(dx: 0, dy: rise), display: false)
+            }, completionHandler: { ghost.window.orderOut(nil) })
+        }
+        held = true
+        if let coming {
+            window.setFrame(coming.offsetBy(dx: 0, dy: -rise), display: true)
+            window.orderFront(nil)
+            shown = true
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = length
+                c.timingFunction = curve
+                window.animator().setFrame(coming, display: false)
+            }
+        } else {
+            window.orderOut(nil)
+            shown = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + length + 0.1) { [weak self] in self?.held = false }
+    }
+
     /// Under `r`, gliding there as the windows do (`duration`).
     func show(_ r: NSRect, duration: Double) {
+        guard !held else { return }
         if !shown || duration == 0 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             window.setFrame(r, display: true)
         } else {
@@ -1857,7 +1894,7 @@ final class GlassBackdrop {
     }
 
     func hide() {
-        guard shown else { return }
+        guard shown, !held else { return }
         window.orderOut(nil)
         shown = false
     }
@@ -2531,7 +2568,9 @@ final class Tiler {
     }
 
     /// Glass windows joined as one (Flush, side by side): one glass under them all (GlassBackdrop)
-    private var sharedGlass: Bool { on && flush && !arrangement.stacks && order.count > 1 }
+    private var sharedGlass: Bool { joinsGlass && order.count > 1 }
+    /// whether windows side by side share one glass now (Flush)
+    var joinsGlass: Bool { on && flush && !arrangement.stacks }
 
     func retile() {
         guard on, AXIsProcessTrusted() else { return }
@@ -3572,6 +3611,12 @@ final class Desktops {
             Tiler.shared.leaving.subtract(leaving.filter { self.place[$0] != self.current })
         }
         PlusMarks.pause(for: 0.62)
+        // Flush's one glass slides with them, the coming windows' (if they are joined) in with them
+        let screenH = NSScreen.screens.first?.frame.height ?? 1000
+        let comingFrames = coming.values.map(\.frame).filter { NSScreen.screens.first?.frame.intersects($0) ?? true }
+        let joined = Tiler.shared.joinsGlass && comingFrames.count > 1 ? comingFrames.dropFirst().reduce(comingFrames[0]) { $0.union($1) } : nil
+        GlassBackdrop.shared.slide(rise: (screenH + 40) * (down ? 1 : -1), to: joined, length: 0.52,
+                                   curve: CAMediaTimingFunction(controlPoints: 0.25, 0.75, 0.2, 1))
         for window in going {
             away[window.id] = (window.app.processIdentifier, window.frame, Date())
             Self.tell("hide-window", window.app.processIdentifier, window.id, way: way)
