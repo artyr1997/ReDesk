@@ -3394,7 +3394,7 @@ final class TimeView: DeskView {
     }
 }
 
-/// The battery where the wave was: its charge, a number and %, in the time's letters, nothing else (none on a
+/// The battery where the wave was: its charge, a number alone, in the time's letters, nothing else (none on a
 /// Mac without a battery).
 final class ChargeView: DeskView {
     private var shown = ""
@@ -3409,7 +3409,7 @@ final class ChargeView: DeskView {
     required init?(coder: NSCoder) { nil }
 
     func update() {
-        let now = batteryLevel().map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+        let now = batteryLevel().map { "\(Int(($0 * 100).rounded()))" } ?? ""
         if now != shown { shown = now; needsDisplay = true }
     }
 
@@ -3423,7 +3423,7 @@ final class ChargeView: DeskView {
         let chars = Array(shown)
         let left = bounds.midX - CGFloat(chars.count) * TimeView.step / 2
         for (i, c) in chars.enumerated() {
-            let text = NSAttributedString(string: String(c), attributes: [.font: TimeView.font, .foregroundColor: ink(c == "%" ? 0.3 : 0.5)])
+            let text = NSAttributedString(string: String(c), attributes: [.font: TimeView.font, .foregroundColor: ink(0.5)])
             let size = text.size()
             text.draw(at: NSPoint(x: left + (CGFloat(i) + 0.5) * TimeView.step - size.width / 2, y: bounds.midY - size.height / 2))
         }
