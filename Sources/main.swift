@@ -17,8 +17,6 @@ import ImageIO
 import IOKit.hid
 import IOKit.ps
 import IOKit.pwr_mgt
-import LocalAuthentication
-import LocalAuthenticationEmbeddedUI
 import OpenDirectory
 import ServiceManagement
 
@@ -3995,8 +3993,7 @@ final class DeskWindow: NSWindow {
 // ── the lock screen ──
 // ⌘Esc, or a few minutes with nothing touched: the desk's own screen over everything — the wallpaper
 // (a video one moving) — until the Mac's password is typed into its own field (UNLOCK clicked, Return or
-// any letter opens it; tried against the account with OpenDirectory, no system prompt), or a finger on Touch ID
-// (asked in a view of its own, unseen, so no system prompt either). It is
+// any letter opens it; tried against the account with OpenDirectory, no Touch ID, no system prompt). It is
 // a window over a Mac still unlocked, so after a while on it the Mac's own lock comes too; unlocking that
 // lets this go.
 
@@ -4394,8 +4391,6 @@ final class LockScreen {
     private var shownAt: Date?
     private var before: NSRunningApplication?
     private var systemLocked = false
-    /// Touch ID, asked for as long as this is shown
-    private var touch: LAContext?
 
     var shown: Bool { !windows.isEmpty }
 
@@ -4413,9 +4408,6 @@ final class LockScreen {
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             self?.systemLocked = true
-            // the Mac's own lock takes Touch ID now
-            self?.touch?.invalidate()
-            self?.touch = nil
         }
         // the Mac unlocked with its own password: no second unlocking here
         center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
@@ -4430,8 +4422,6 @@ final class LockScreen {
             self.windows.forEach { $0.orderOut(nil) }
             self.windows = []
             self.faces = []
-            self.touch?.invalidate()
-            self.touch = nil
             self.show()
             self.before = before
         }
@@ -4547,33 +4537,6 @@ final class LockScreen {
             context.duration = Crossfade.themeDuration
             windows.forEach { $0.animator().alphaValue = 1 }
         }
-        askTouch()
-    }
-
-    /// Touch ID: a finger on it unlocks at once. Asked through an LAAuthenticationView on the main screen's face,
-    /// unseen, so the system shows no prompt of its own; asked again after a wrong finger, until Touch ID
-    /// itself gives up (then the password only).
-    private func askTouch() {
-        guard shown, !systemLocked, touch == nil, let face = faces.first(where: { $0.main }) ?? faces.first else { return }
-        let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return }
-        touch = context
-        face.subviews.filter { $0 is LAAuthenticationView }.forEach { $0.removeFromSuperview() }
-        let view = LAAuthenticationView(context: context, controlSize: .small)
-        view.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
-        view.alphaValue = 0
-        face.addSubview(view)
-        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "unlock") { right, error in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.touch === context else { return }
-                self.touch = nil
-                view.removeFromSuperview()
-                if right { return self.hide() }
-                let code = (error as? LAError)?.code
-                if code == .biometryLockout || code == .biometryNotAvailable || code == .biometryNotEnrolled { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.askTouch() }
-            }
-        }
     }
 
     /// The password typed into the lock screen's own field, tried against this Mac's account (OpenDirectory,
@@ -4594,8 +4557,6 @@ final class LockScreen {
 
     func hide() {
         guard shown else { return }
-        touch?.invalidate()
-        touch = nil
         NSApp.presentationOptions = []
         let going = windows
         windows = []
