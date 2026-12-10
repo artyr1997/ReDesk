@@ -4396,7 +4396,6 @@ final class LockScreen {
     private var systemLocked = false
     /// Touch ID, asked for as long as this is shown
     private var touch: LAContext?
-    private var touchWindow: NSWindow?
 
     var shown: Bool { !windows.isEmpty }
 
@@ -4416,7 +4415,8 @@ final class LockScreen {
             if self?.shown == true { PowerKey.noteLocked() }
             self?.systemLocked = true
             // the Mac's own lock takes Touch ID now
-            self?.stopTouch()
+            self?.touch?.invalidate()
+            self?.touch = nil
         }
         // the Mac unlocked with its own password: no second unlocking here
         center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
@@ -4431,7 +4431,8 @@ final class LockScreen {
             self.windows.forEach { $0.orderOut(nil) }
             self.windows = []
             self.faces = []
-            self.stopTouch()
+            self.touch?.invalidate()
+            self.touch = nil
             self.show()
             self.before = before
         }
@@ -4551,50 +4552,30 @@ final class LockScreen {
         PowerKey.shared.hold()
     }
 
-    /// Touch ID: a finger on it unlocks at once. Asked through an LAAuthenticationView, so the system shows no
-    /// prompt of its own; the system only listens while it takes that view as seen (opaque, its window not fully
-    /// clear), so it sits in a small window of its own above the lock screen, at 1%: there for the system, not
-    /// for the eye. Asked again after a wrong finger, until Touch ID itself gives up (then the password only).
+    /// Touch ID: a finger on it unlocks at once. Asked through an LAAuthenticationView on the main screen's face,
+    /// unseen, so the system shows no prompt of its own; asked again after a wrong finger, until Touch ID
+    /// itself gives up (then the password only).
     private func askTouch() {
-        guard shown, !systemLocked, touch == nil, let screen = NSScreen.screens.first else { return }
+        guard shown, !systemLocked, touch == nil, let face = faces.first(where: { $0.main }) ?? faces.first else { return }
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return }
         touch = context
-        touchWindow?.orderOut(nil)
-        let window = NSWindow(contentRect: NSRect(x: screen.frame.minX, y: screen.frame.minY, width: 24, height: 24),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        face.subviews.filter { $0 is LAAuthenticationView }.forEach { $0.removeFromSuperview() }
         let view = LAAuthenticationView(context: context, controlSize: .small)
         view.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
-        window.contentView?.addSubview(view)
-        window.alphaValue = 0.01
-        window.orderFrontRegardless()
-        touchWindow = window
+        view.alphaValue = 0
+        face.addSubview(view)
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "unlock") { right, error in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.touch === context else { return }
                 self.touch = nil
-                self.touchWindow?.orderOut(nil)
-                self.touchWindow = nil
+                view.removeFromSuperview()
                 if right { return self.hide() }
                 let code = (error as? LAError)?.code
                 if code == .biometryLockout || code == .biometryNotAvailable || code == .biometryNotEnrolled { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.askTouch() }
             }
         }
-    }
-
-    private func stopTouch() {
-        touch?.invalidate()
-        touch = nil
-        touchWindow?.orderOut(nil)
-        touchWindow = nil
     }
 
     /// The password typed into the lock screen's own field, tried against this Mac's account (OpenDirectory,
@@ -4615,7 +4596,8 @@ final class LockScreen {
 
     func hide() {
         guard shown else { return }
-        stopTouch()
+        touch?.invalidate()
+        touch = nil
         PowerKey.shared.release()
         NSApp.presentationOptions = []
         let going = windows
