@@ -4412,7 +4412,6 @@ final class LockScreen {
         RunLoop.main.add(timer, forMode: .common)
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            if self?.shown == true { PowerKey.noteLocked() }
             self?.systemLocked = true
             // the Mac's own lock takes Touch ID now
             self?.touch?.invalidate()
@@ -4549,7 +4548,6 @@ final class LockScreen {
             windows.forEach { $0.animator().alphaValue = 1 }
         }
         askTouch()
-        PowerKey.shared.hold()
     }
 
     /// Touch ID: a finger on it unlocks at once. Asked through an LAAuthenticationView on the main screen's face,
@@ -4598,7 +4596,6 @@ final class LockScreen {
         guard shown else { return }
         touch?.invalidate()
         touch = nil
-        PowerKey.shared.release()
         NSApp.presentationOptions = []
         let going = windows
         windows = []
@@ -4612,66 +4609,6 @@ final class LockScreen {
         })
         before?.activate()
         before = nil
-    }
-}
-
-/// The power key (on a Mac with Touch ID, its button) held back while the lock screen is up: a press there,
-/// meant as a finger for Touch ID, would otherwise lock the Mac, its own lock screen flashing before the desk.
-/// A tap on the HID stream (Accessibility), only while the lock screen is shown; what came through is noted
-/// in Application Support/ReDesk/power-key.log, to see what this Mac sends.
-final class PowerKey {
-    static let shared = PowerKey()
-    private var port: CFMachPort?
-    private var source: CFRunLoopSource?
-
-    private static var log: URL? {
-        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("ReDesk") else { return nil }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("power-key.log")
-    }
-
-    private static func note(_ line: String) {
-        guard let url = log, let data = "\(Date()) \(line)\n".data(using: .utf8) else { return }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile(); handle.write(data); try? handle.close()
-        } else {
-            try? data.write(to: url)
-        }
-    }
-
-    static func noteLocked() { note("the Mac locked itself") }
-
-    func hold() {
-        guard port == nil, AXIsProcessTrusted() else { return }
-        let mask = CGEventMask(1) << 14 // NSEvent.EventType.systemDefined
-        let callback: CGEventTapCallBack = { _, type, event, _ in
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let port = PowerKey.shared.port { CGEvent.tapEnable(tap: port, enable: true) }
-                return Unmanaged.passUnretained(event)
-            }
-            guard let ns = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
-            let key = (ns.data1 & 0xFFFF0000) >> 16
-            // subtype 1: the power key itself; subtype 8 with key 6: NX_POWER_KEY among the media keys
-            let power = ns.subtype.rawValue == 1 || (ns.subtype.rawValue == 8 && key == 6)
-            PowerKey.note("subtype \(ns.subtype.rawValue) data1 \(String(ns.data1, radix: 16)) \(power ? "held back" : "")")
-            return power ? nil : Unmanaged.passUnretained(event)
-        }
-        guard let port = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                           eventsOfInterest: mask, callback: callback, userInfo: nil) else {
-            return PowerKey.note("no tap")
-        }
-        self.port = port
-        source = CFMachPortCreateRunLoopSource(nil, port, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: port, enable: true)
-    }
-
-    func release() {
-        if let port { CGEvent.tapEnable(tap: port, enable: false); CFMachPortInvalidate(port) }
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        port = nil
-        source = nil
     }
 }
 
