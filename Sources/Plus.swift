@@ -56,13 +56,14 @@ enum PlusMarks {
         refresh()
     }
 
-    /// looked at 60 times a second while windows move, 12 while all stands still
+    /// looked at 30 times a second while windows move, 10 while all stands still; off the main thread, which
+    /// moves the windows (the tiling) and must not wait on the window server
     private static var fast = false
     private static var stillSince = Date()
     private static func schedule(fast f: Bool) {
         fast = f
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: f ? 1.0 / 60 : 1.0 / 12, repeats: true) { _ in refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: f ? 1.0 / 30 : 1.0 / 10, repeats: true) { _ in refresh() }
         RunLoop.main.add(timer!, forMode: .common)
     }
 
@@ -92,8 +93,7 @@ enum PlusMarks {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return [] }
         let me = ProcessInfo.processInfo.processIdentifier
-        // front to back, each with whether it is a Re app's
-        var bundles: [Int32: Bool] = [:]
+        // front to back, each with whether it is a Re app's (kept: an app's pid stays its own while it runs)
         func ours(_ pid: Int32) -> Bool {
             if let known = bundles[pid] { return known }
             let is_ = tiledApps.contains(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "")
@@ -155,9 +155,26 @@ enum PlusMarks {
         return marks
     }
 
+    /// whether each app (by pid) is a Re app, read on the looking queue only
+    private static var bundles: [Int32: Bool] = [:]
+    private static let looking = DispatchQueue(label: "redesk.plus", qos: .userInitiated)
+    private static var lookingNow = false
+
     private static func refresh() {
-        guard paused == 0 else { return }
-        let points = corners()
+        guard paused == 0, !lookingNow else { return }
+        lookingNow = true
+        looking.async {
+            if bundles.count > 200 { bundles = [:] }
+            let points = corners()
+            DispatchQueue.main.async {
+                lookingNow = false
+                guard paused == 0 else { return }
+                show(points)
+            }
+        }
+    }
+
+    private static func show(_ points: [PlusMark]) {
         guard points != marked else {
             // nothing moving a while: looked at less often
             if fast && Date().timeIntervalSince(stillSince) > 0.6 { schedule(fast: false) }
