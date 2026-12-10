@@ -3584,7 +3584,7 @@ final class Desktops {
         }
         normalize()
         // tiling: this desktop's windows to their places, once the coming ones are in theirs
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             Tiler.shared.leaving.subtract(arriving.filter { self.place[$0] == self.current })
             Tiler.shared.lookNow()
         }
