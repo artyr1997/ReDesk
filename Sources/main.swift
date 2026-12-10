@@ -3571,6 +3571,7 @@ final class Desktops {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             Tiler.shared.leaving.subtract(leaving.filter { self.place[$0] != self.current })
         }
+        PlusMarks.pause(for: 0.62)
         for window in going {
             away[window.id] = (window.app.processIdentifier, window.frame, Date())
             Self.tell("hide-window", window.app.processIdentifier, window.id, way: way)

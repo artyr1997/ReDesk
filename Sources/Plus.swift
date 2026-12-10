@@ -52,8 +52,38 @@ enum PlusMarks {
             window.orderFrontRegardless()
             return window
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { _ in refresh() }
+        schedule(fast: false)
         refresh()
+    }
+
+    /// looked at 60 times a second while windows move, 12 while all stands still
+    private static var fast = false
+    private static var stillSince = Date()
+    private static func schedule(fast f: Bool) {
+        fast = f
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: f ? 1.0 / 60 : 1.0 / 12, repeats: true) { _ in refresh() }
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    /// to another desktop: the marks fade away while the windows slide, and come back with them in their places
+    private static var paused = 0
+    static func pause(for seconds: Double) {
+        guard on else { return }
+        paused += 1
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.12
+            for l in layers { l.animator().alphaValue = 0 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            paused -= 1
+            guard paused == 0 else { return }
+            refresh()
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.3
+                for l in layers { l.animator().alphaValue = 1 }
+            }
+        }
     }
 
     /// the corners to mark now, each with the arms it keeps (the window server's coordinates: from the
@@ -126,8 +156,15 @@ enum PlusMarks {
     }
 
     private static func refresh() {
+        guard paused == 0 else { return }
         let points = corners()
-        guard points != marked else { return }
+        guard points != marked else {
+            // nothing moving a while: looked at less often
+            if fast && Date().timeIntervalSince(stillSince) > 0.6 { schedule(fast: false) }
+            return
+        }
+        stillSince = Date()
+        if !fast { schedule(fast: true) }
         marked = points
         // the window server counts down from the main screen's top; AppKit up from its bottom
         let top = NSScreen.screens.first?.frame.maxY ?? 0
