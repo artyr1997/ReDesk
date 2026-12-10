@@ -3409,8 +3409,6 @@ private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePo
 /// desktop's rise into their places; going up, the other way.
 final class Desktops {
     static let shared = Desktops()
-    /// how far the windows slide, going and coming
-    static let slide: CGFloat = 90
 
     /// each window's desktop, by its number; a window not seen before is on the desktop in sight
     private var place: [CGWindowID: Int] = [:]
@@ -3545,9 +3543,10 @@ final class Desktops {
         go(to: to, keeping: id)
     }
 
-    private static func tell(_ what: String, _ pid: pid_t, _ id: CGWindowID) {
+    /// `way`: which way the window glides as it goes or comes (its app moves it, smoothly)
+    private static func tell(_ what: String, _ pid: pid_t, _ id: CGWindowID, way: String? = nil) {
         DistributedNotificationCenter.default().postNotificationName(
-            .init("com.artursavytskyi.re.windows"), object: "\(what) \(pid) \(id)", userInfo: nil, deliverImmediately: true)
+            .init("com.artursavytskyi.re.windows"), object: "\(what) \(pid) \(id)" + (way.map { " " + $0 } ?? ""), userInfo: nil, deliverImmediately: true)
     }
 
     func go(to desktop: Int, keeping kept: CGWindowID? = nil) {
@@ -3561,8 +3560,9 @@ final class Desktops {
         // the window taken along stays in sight: on the new desktop now
         if let kept { place[kept] = desktop }
         current = desktop
-        // going down, everything rises: the windows going up and away, the coming ones up from under
-        let rise = down ? Self.slide : -Self.slide
+        // going down, everything rises: the windows going up and away, the coming ones up from under; each app
+        // glides and fades its own windows (the window server moves them, smoothly)
+        let way = down ? "up" : "down"
         let leaving = Set(going.map(\.id))
         Tiler.log("go → \(desktop): going \(going.map(\.id)) coming \(Array(coming.keys))")
         Tiler.shared.leaving.subtract(coming.keys)
@@ -3571,24 +3571,23 @@ final class Desktops {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             Tiler.shared.leaving.subtract(leaving.filter { self.place[$0] != self.current })
         }
-        Self.slide(going.map { ($0.element, $0.frame) }, by: rise)
         for window in going {
             away[window.id] = (window.app.processIdentifier, window.frame, Date())
-            Self.tell("hide-window", window.app.processIdentifier, window.id)
+            Self.tell("hide-window", window.app.processIdentifier, window.id, way: way)
         }
+        // the coming ones left alone by the tiling while they glide in
+        let arriving = Set(coming.keys)
+        Tiler.shared.leaving.formUnion(arriving)
         for (id, was) in coming {
             away[id] = nil
-            Self.tell("show-window", was.pid, id)
-        }
-        // a moment for them to be there again: from under their places (they fade in: their app does), into them
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            let back = self.shown().filter { coming[$0.id] != nil }
-            for window in back { setFrame(of: window.element, to: coming[window.id]!.frame.offsetBy(dx: 0, dy: -rise), exact: true) }
-            if !Tiler.shared.on { Self.slide(back.map { ($0.element, coming[$0.id]!.frame.offsetBy(dx: 0, dy: -rise)) }, by: rise) }
+            Self.tell("show-window", was.pid, id, way: way)
         }
         normalize()
-        // tiling: this desktop's windows to their places (the coming ones glide up into theirs)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { Tiler.shared.lookNow() }
+        // tiling: this desktop's windows to their places, once the coming ones are in theirs
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            Tiler.shared.leaving.subtract(arriving.filter { self.place[$0] == self.current })
+            Tiler.shared.lookNow()
+        }
         // in front: the window taken along, else the biggest here (the same size: the leftmost); on an empty
         // desktop the desk itself (so F, S, D, N open the apps)
         let here = current  // after normalize(): the desktops may be counted anew
@@ -3648,19 +3647,6 @@ final class Desktops {
                   attribute(w, kAXMinimizedAttribute) as? Bool != true, let f = frame(of: w) else { return nil }
             return (w, f)
         }
-    }
-
-    /// windows glided up (or down) by `by` from where they are, easing out
-    static func slide(_ windows: [(AXUIElement, NSRect)], by: CGFloat, over duration: Double = 0.4) {
-        guard !windows.isEmpty else { return }
-        let begin = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
-            let t = min((CACurrentMediaTime() - begin) / duration, 1)
-            let e = CGFloat(1 - pow(1 - t, 3))
-            for (window, from) in windows { setFrame(of: window, to: from.offsetBy(dx: 0, dy: by * e), size: false) }
-            if t >= 1 { timer.invalidate() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
     }
 }
 
