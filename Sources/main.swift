@@ -419,7 +419,27 @@ enum Wallpapers {
     /// then those added.
     static var all: [URL] {
         let (mine, other) = Appearance.dark ? (dark, light) : (light, dark)
-        return (mine.isEmpty ? other : mine) + added
+        let listed = (mine.isEmpty ? other : mine) + added
+        // in the order they were moved into (⌥⇧← / ⌥⇧→), the ones never moved where they came
+        let order = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+        guard !order.isEmpty else { return listed }
+        return listed.enumerated().sorted { a, b in
+            let x = order.firstIndex(of: a.element.lastPathComponent) ?? order.count + a.offset
+            let y = order.firstIndex(of: b.element.lastPathComponent) ?? order.count + b.offset
+            return x < y
+        }.map(\.element)
+    }
+
+    private static var orderKey: String { Appearance.dark ? "wallpaperOrder.dark" : "wallpaperOrder.light" }
+
+    /// ⌥⇧← / ⌥⇧→: the wallpaper on the desk traded with the one before or after it, the order kept
+    static func move(_ delta: Int) {
+        var list = all
+        guard let at = current, list.indices.contains(at + delta) else { return }
+        list.swapAt(at, at + delta)
+        UserDefaults.standard.set(list.map(\.lastPathComponent), forKey: orderKey)
+        justShown = (at + delta, Date())
+        NotificationCenter.default.post(name: .wallpapersListed, object: nil)
     }
 
     /// the wallpaper last chosen in each appearance
@@ -1049,6 +1069,8 @@ struct AppKey: Equatable {
         key("ReFile", "sortUp", "sort by the column, up", 126, [.maskControl, .maskShift]),
         key("ReFile", "undo", "undo", 6, .maskCommand),
         key("ReFile", "redo", "redo", 6, [.maskShift, .maskCommand]),
+        key("ReFile", "moveUp", "move the favourite up", 126, [.maskShift, .maskCommand]),
+        key("ReFile", "moveDown", "move the favourite down", 125, [.maskShift, .maskCommand]),
         key("ReSurf", "newWindow", "new window", 45, .maskCommand),
         key("ReSurf", "newTab", "new tab", 17, .maskCommand),
         key("ReSurf", "address", "address", 37, .maskCommand),
@@ -1056,6 +1078,8 @@ struct AppKey: Equatable {
         key("ReSurf", "nextTab", "next tab", 48, .maskControl),
         key("ReSurf", "tabUp", "previous tab", 126, .maskShift),
         key("ReSurf", "tabDown", "next tab", 125, .maskShift),
+        key("ReSurf", "moveUp", "move the tab up", 126, [.maskCommand, .maskShift]),
+        key("ReSurf", "moveDown", "move the tab down", 125, [.maskCommand, .maskShift]),
         key("ReSurf", "back", "back", 33, .maskCommand),
         key("ReSurf", "forward", "forward", 30, .maskCommand),
         key("ReSurf", "reload", "reload", 15, .maskCommand),
@@ -1086,6 +1110,8 @@ struct AppKey: Equatable {
         key("ReNote", "undo", "undo", 6, .maskCommand),
         key("ReNote", "redo", "redo", 6, [.maskCommand, .maskShift]),
         key("ReNote", "redoY", "redo", 16, .maskControl),
+        key("ReNote", "moveUp", "move the favourite up", 126, [.maskCommand, .maskShift]),
+        key("ReNote", "moveDown", "move the favourite down", 125, [.maskCommand, .maskShift]),
         key("ReTerm", "newWindow", "new window", 45, .maskCommand),
         key("ReTerm", "term", "TERM", 17, [.maskCommand, .maskShift]),
         key("ReTerm", "chat", "CHAT", 8, [.maskCommand, .maskShift]),
@@ -1093,6 +1119,8 @@ struct AppKey: Equatable {
         key("ReTerm", "newConversation", "new conversation", 40, .maskCommand),
         key("ReTerm", "conversationUp", "the conversation above", 126, .maskShift),
         key("ReTerm", "conversationDown", "the conversation below", 125, .maskShift),
+        key("ReTerm", "moveUp", "move the choice up", 126, [.maskCommand, .maskShift]),
+        key("ReTerm", "moveDown", "move the choice down", 125, [.maskCommand, .maskShift]),
         key("ReTerm", "deleteConversation", "delete the conversation", 51, [.maskCommand, .maskShift]),
         key("ReTerm", "up", "before", 126, []),
         key("ReTerm", "down", "after", 125, []),
@@ -1184,6 +1212,7 @@ enum DeskKey: String, CaseIterable {
     case resizeLeft, resizeRight, resizeUp, resizeDown
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6, arrange7, arrange8, arrange9
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
+    case desktopMoveUp, desktopMoveDown, wallpaperMoveBack, wallpaperMoveNext
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
     case rename1, rename2, rename3, rename4
@@ -1224,6 +1253,8 @@ enum DeskKey: String, CaseIterable {
         case .carryUp, .carryDown: "take the window there"
         case .wallpaperBack: "previous wallpaper"
         case .wallpaperNext: "next wallpaper"
+        case .desktopMoveUp, .desktopMoveDown: "move the desktop up / down"
+        case .wallpaperMoveBack, .wallpaperMoveNext: "move the wallpaper back / on"
         case .openFile: "ReFile"
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
@@ -1240,14 +1271,16 @@ enum DeskKey: String, CaseIterable {
     var repeats: Bool {
         switch self {
         case .focusLeft, .focusRight, .focusUp, .focusDown, .tradeLeft, .tradeRight, .tradeUp, .tradeDown,
-             .resizeLeft, .resizeRight, .resizeUp, .resizeDown, .desktopUp, .desktopDown, .wallpaperBack, .wallpaperNext: true
+             .resizeLeft, .resizeRight, .resizeUp, .resizeDown, .desktopUp, .desktopDown, .wallpaperBack, .wallpaperNext,
+             .desktopMoveUp, .desktopMoveDown, .wallpaperMoveBack, .wallpaperMoveNext: true
         default: false
         }
     }
 
     /// the text's while something is typed (but in ReTerm and ReNote)
     var textual: Bool {
-        [.focusLeft, .focusRight, .focusUp, .focusDown, .desktopUp, .desktopDown, .wallpaperBack, .wallpaperNext].contains(self)
+        [.focusLeft, .focusRight, .focusUp, .focusDown, .desktopUp, .desktopDown, .wallpaperBack, .wallpaperNext,
+         .desktopMoveUp, .desktopMoveDown, .wallpaperMoveBack, .wallpaperMoveNext].contains(self)
     }
 
     /// only with nothing but the desk in front (a letter alone: anywhere else it is typed)
@@ -1309,6 +1342,11 @@ enum DeskKey: String, CaseIterable {
         case .carryDown: return Shortcut(key: kVK_DownArrow, flags: [.maskCommand, .maskControl])
         case .wallpaperBack: return Shortcut(key: kVK_LeftArrow, flags: .maskAlternate)
         case .wallpaperNext: return Shortcut(key: kVK_RightArrow, flags: .maskAlternate)
+        // ⌥⇧ and an arrow: the desktop or the wallpaper in sight moved along its column (⌘⇧ is the apps')
+        case .desktopMoveUp: return Shortcut(key: kVK_UpArrow, flags: [.maskAlternate, .maskShift])
+        case .desktopMoveDown: return Shortcut(key: kVK_DownArrow, flags: [.maskAlternate, .maskShift])
+        case .wallpaperMoveBack: return Shortcut(key: kVK_LeftArrow, flags: [.maskAlternate, .maskShift])
+        case .wallpaperMoveNext: return Shortcut(key: kVK_RightArrow, flags: [.maskAlternate, .maskShift])
         case .openFile: return Shortcut(key: kVK_ANSI_F, flags: [])
         case .openSurf: return Shortcut(key: kVK_ANSI_S, flags: [])
         case .openTerm: return Shortcut(key: kVK_ANSI_T, flags: [])
@@ -1407,6 +1445,10 @@ enum DeskKey: String, CaseIterable {
         case .carryDown: Desktops.shared.take(1)
         case .wallpaperBack: Wallpapers.step(-1)
         case .wallpaperNext: Wallpapers.step(1)
+        case .desktopMoveUp: Desktops.shared.move(-1)
+        case .desktopMoveDown: Desktops.shared.move(1)
+        case .wallpaperMoveBack: Wallpapers.move(-1)
+        case .wallpaperMoveNext: Wallpapers.move(1)
         case .openFile: ReDesk.open(corners[0])
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
@@ -3568,6 +3610,19 @@ final class Desktops {
         go(to: to)
     }
 
+    /// ⌥⇧↑ / ⌥⇧↓: the desktop in sight traded with the one above or below it (its windows with it), still in
+    /// sight; not past the last one with windows
+    func move(_ by: Int) {
+        learn()
+        let to = current + by
+        guard to >= 0, to <= (place.values.max() ?? 0), place.values.contains(current) else { return }
+        let from = current
+        place = place.mapValues { $0 == from ? to : $0 == to ? from : $0 }
+        current = to
+        UserDefaults.standard.set(current, forKey: "desktop")
+        NotificationCenter.default.post(name: .desktopsChanged, object: nil)
+    }
+
     /// ⌘⌃↑ / ⌘⌃↓: the window in front (only it, not its app's others) to the desktop above or below, and there with it
     func take(_ by: Int) {
         guard let app = NSWorkspace.shared.frontmostApplication, tiledApps.contains(app.bundleIdentifier ?? ""),
@@ -5222,7 +5277,9 @@ final class KeysPopup: Popup {
                          ("fn A ← → ↑ ↓", "the same in every app's windows")]),
             ("On the desk", [("@openFile / @openSurf / @openTerm / @openNote", "ReFile / ReSurf / ReTerm / ReNote")]),
             ("Desktops", [("@desktopUp / @desktopDown", "the desktop above / below"), ("@carryUp / @carryDown", "take the window there"),
-                          ("@wallpaperBack / @wallpaperNext", "previous / next wallpaper")]),
+                          ("@wallpaperBack / @wallpaperNext", "previous / next wallpaper"),
+                          ("@desktopMoveUp / @desktopMoveDown", "move the desktop up / down"),
+                          ("@wallpaperMoveBack / @wallpaperMoveNext", "move the wallpaper back / on")]),
         ]),
         ("Re:File", [
             (nil, [("@ReFile.allInside  ⇧F…P", "all inside"), ("@ReFile.newWindow", ""), ("@ReFile.up / @ReFile.down", "select"),
