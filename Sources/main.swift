@@ -671,6 +671,80 @@ final class LiveWallpaper {
 /// Blur wallpaper (Settings › Wallpaper): the wallpaper soft under the windows, kept between launches. A video
 /// is blurred in its own windows (LiveWallpaper); a picture, set as the macOS wallpaper, is shown blurred in a
 /// window over it, one per screen, where the video would be. Turned on or off, it fades.
+/// Grain on the wallpaper, as on the landing's film: fine light and dark dots, faint, in a window over the
+/// wallpaper on each screen (a picture, a video, blurred or not), under the desk's words and the icons. It stays
+/// as the wallpapers cross-fade under it. On unless turned off (Settings › Noise on the wallpaper).
+enum WallpaperNoise {
+    static var on = UserDefaults.standard.object(forKey: "wallpaperNoise") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(on, forKey: "wallpaperNoise")
+            refresh(fading: true)
+        }
+    }
+
+    static let strength: Double = 0.12
+
+    /// a tile of 256 × 256 points (a dot to a pixel on a Retina screen): each dot white or black, seen by how far
+    /// its grey is from the middle, at most `strength`; laid side by side it shows no seam
+    private static let tile: NSImage = {
+        let side = 512
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        var seed: UInt64 = 0x5245_5350_4143_45
+        for i in 0..<(side * side) {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let v = Double((seed >> 33) & 0xFFFF) / 65535
+            let a = UInt8(min(255, abs(v - 0.5) * 2 * strength * 255))
+            let c: UInt8 = v > 0.5 ? a : 0  // premultiplied: white (a, a, a, a), black (0, 0, 0, a)
+            bytes[i * 4] = c; bytes[i * 4 + 1] = c; bytes[i * 4 + 2] = c; bytes[i * 4 + 3] = a
+        }
+        let image = CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        return NSImage(cgImage: image, size: NSSize(width: side / 2, height: side / 2))
+    }()
+
+    private static var windows: [NSWindow] = []
+    private static var watching = false
+
+    /// a window on each screen while on, none while off; turned on or off, they fade
+    static func refresh(fading: Bool = false) {
+        if !watching {
+            watching = true
+            NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in refresh() }
+        }
+        let screens = NSScreen.screens
+        if on && windows.count == screens.count && zip(windows, screens).allSatisfy({ $0.frame == $1.frame }) { return }
+        let before = windows
+        windows = []
+        if fading { WallpaperBlur.fadeOut(before) } else { before.forEach { $0.orderOut(nil) } }
+        guard on else { return }
+        windows = screens.map { screen in
+            let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            // over the wallpaper and its cross-fade (desktop + 1, + 2), under the icons and the desk's words
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 3)
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+            let view = NSView()
+            view.wantsLayer = true
+            view.layer?.backgroundColor = NSColor(patternImage: tile).cgColor
+            window.contentView = view
+            window.setFrame(screen.frame, display: true)
+            window.alphaValue = fading ? 0 : 1
+            window.orderFront(nil)
+            if fading {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.6
+                    window.animator().alphaValue = 1
+                }
+            }
+            return window
+        }
+    }
+}
+
 enum WallpaperBlur {
     static let radius: CGFloat = 30
 
@@ -5223,6 +5297,7 @@ final class SettingsPopup: Popup {
             wallpaper.append(buttonRow("This wallpaper", "Remove") { [weak self] in self?.close(); Wallpapers.removeCurrent() })
         }
         wallpaper.append(toggleRow("Blur wallpaper", WallpaperBlur.on, note: "⌘⇧B") { WallpaperBlur.on = $0 })
+        wallpaper.append(toggleRow("Noise on the wallpaper", WallpaperNoise.on) { WallpaperNoise.on = $0 })
         wallpaper.append(toggleRow("Video wallpaper stands still", LiveWallpaper.shared.frozen, note: "⌘⇧M") { LiveWallpaper.shared.frozen = $0 })
 
         var screen: [NSView] = [
@@ -5778,6 +5853,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         showPieces(animated: false)
         LiveWallpaper.shared.layout()
         WallpaperBlur.refresh()
+        WallpaperNoise.refresh()
         Tiler.shared.retile()
         showBar()
     }
