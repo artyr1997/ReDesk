@@ -686,7 +686,7 @@ enum WallpaperNoise {
 
     /// a tile of 256 × 256 points (a dot to a pixel on a Retina screen): each dot white or black, seen by how far
     /// its grey is from the middle, at most `strength`; laid side by side it shows no seam
-    private static let tile: NSImage = {
+    static let tile: NSImage = {
         let side = 512
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
         var seed: UInt64 = 0x5245_5350_4143_45
@@ -1286,7 +1286,7 @@ enum DeskKey: String, CaseIterable {
     case resizeLeft, resizeRight, resizeUp, resizeDown
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6, arrange7, arrange8, arrange9
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
-    case desktopMoveUp, desktopMoveDown, wallpaperMoveBack, wallpaperMoveNext
+    case desktopMoveUp, desktopMoveDown, wallpaperMoveBack, wallpaperMoveNext, wallpaperNoise
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
     case rename1, rename2, rename3, rename4
@@ -1329,6 +1329,7 @@ enum DeskKey: String, CaseIterable {
         case .wallpaperNext: "next wallpaper"
         case .desktopMoveUp, .desktopMoveDown: "move the desktop up / down"
         case .wallpaperMoveBack, .wallpaperMoveNext: "move the wallpaper back / on"
+        case .wallpaperNoise: "noise on the wallpaper and the lock screen on / off"
         case .openFile: "ReFile"
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
@@ -1417,6 +1418,7 @@ enum DeskKey: String, CaseIterable {
         case .wallpaperBack: return Shortcut(key: kVK_LeftArrow, flags: .maskAlternate)
         case .wallpaperNext: return Shortcut(key: kVK_RightArrow, flags: .maskAlternate)
         // ⌥⇧ and an arrow: the desktop or the wallpaper in sight moved along its column (⌘⇧ is the apps')
+        case .wallpaperNoise: return Shortcut(key: kVK_ANSI_N, flags: .maskAlternate)
         case .desktopMoveUp: return Shortcut(key: kVK_UpArrow, flags: [.maskAlternate, .maskShift])
         case .desktopMoveDown: return Shortcut(key: kVK_DownArrow, flags: [.maskAlternate, .maskShift])
         case .wallpaperMoveBack: return Shortcut(key: kVK_LeftArrow, flags: [.maskAlternate, .maskShift])
@@ -1523,6 +1525,7 @@ enum DeskKey: String, CaseIterable {
         case .desktopMoveDown: Desktops.shared.move(1)
         case .wallpaperMoveBack: Wallpapers.move(-1)
         case .wallpaperMoveNext: Wallpapers.move(1)
+        case .wallpaperNoise: WallpaperNoise.on.toggle(); CommandKeys.refreshSettings()
         case .openFile: ReDesk.open(corners[0])
         case .openSurf: ReDesk.open(corners[1])
         case .openTerm: ReDesk.open(corners[2])
@@ -4629,6 +4632,13 @@ final class LockScreen {
             veil.wantsLayer = true
             veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
             container.addSubview(veil)
+            // the grain, as on the wallpaper
+            if WallpaperNoise.on {
+                let grain = NSView(frame: bounds)
+                grain.wantsLayer = true
+                grain.layer?.backgroundColor = NSColor(patternImage: WallpaperNoise.tile).cgColor
+                container.addSubview(grain)
+            }
 
             // Cinematic: a dark bar above and below, as a film's
             if LockLook.current == .cinematic {
@@ -5297,7 +5307,7 @@ final class SettingsPopup: Popup {
             wallpaper.append(buttonRow("This wallpaper", "Remove") { [weak self] in self?.close(); Wallpapers.removeCurrent() })
         }
         wallpaper.append(toggleRow("Blur wallpaper", WallpaperBlur.on, note: "⌘⇧B") { WallpaperBlur.on = $0 })
-        wallpaper.append(toggleRow("Noise on the wallpaper", WallpaperNoise.on) { WallpaperNoise.on = $0 })
+        wallpaper.append(toggleRow("Noise on the wallpaper", WallpaperNoise.on, note: DeskKey.wallpaperNoise.shortcut.text) { WallpaperNoise.on = $0 })
         wallpaper.append(toggleRow("Video wallpaper stands still", LiveWallpaper.shared.frozen, note: "⌘⇧M") { LiveWallpaper.shared.frozen = $0 })
 
         var screen: [NSView] = [
@@ -5354,7 +5364,8 @@ final class KeysPopup: Popup {
             ("Desktops", [("@desktopUp / @desktopDown", "the desktop above / below"), ("@carryUp / @carryDown", "take the window there"),
                           ("@wallpaperBack / @wallpaperNext", "previous / next wallpaper"),
                           ("@desktopMoveUp / @desktopMoveDown", "move the desktop up / down"),
-                          ("@wallpaperMoveBack / @wallpaperMoveNext", "move the wallpaper back / on")]),
+                          ("@wallpaperMoveBack / @wallpaperMoveNext", "move the wallpaper back / on"),
+                          ("@wallpaperNoise", "noise on the wallpaper on / off")]),
         ]),
         ("Re:File", [
             (nil, [("@ReFile.allInside  ⇧F…P", "all inside"), ("@ReFile.newWindow", ""), ("@ReFile.up / @ReFile.down", "select"),
