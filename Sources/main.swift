@@ -1329,7 +1329,7 @@ enum DeskKey: String, CaseIterable {
         case .wallpaperNext: "next wallpaper"
         case .desktopMoveUp, .desktopMoveDown: "move the desktop up / down"
         case .wallpaperMoveBack, .wallpaperMoveNext: "move the wallpaper back / on"
-        case .wallpaperNoise: "noise on the wallpaper and the lock screen on / off"
+        case .wallpaperNoise: "noise on the wallpaper on / off"
         case .openFile: "ReFile"
         case .openSurf: "ReSurf"
         case .openTerm: "ReTerm"
@@ -4632,13 +4632,6 @@ final class LockScreen {
             veil.wantsLayer = true
             veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
             container.addSubview(veil)
-            // the grain, as on the wallpaper
-            if WallpaperNoise.on {
-                let grain = NSView(frame: bounds)
-                grain.wantsLayer = true
-                grain.layer?.backgroundColor = NSColor(patternImage: WallpaperNoise.tile).cgColor
-                container.addSubview(grain)
-            }
 
             // Cinematic: a dark bar above and below, as a film's
             if LockLook.current == .cinematic {
