@@ -1879,9 +1879,6 @@ final class GlassBackdrop {
         glass.state = .active
         glass.appearance = NSAppearance(named: .darkAqua)
         glass.wantsLayer = true
-        // the grain, as on the windows' own glass
-        let grain = NoiseView(frame: glass.bounds)
-        glass.addSubview(grain)
         // square, as the windows on glass are
         window.contentView = glass
     }
@@ -5213,7 +5210,6 @@ final class SettingsPopup: Popup {
             toggleRow("Ink cursors", InkCursors.on) { InkCursors.on = $0 },
             toggleRow("Dark appearance", Appearance.dark, note: "⌘⇧T") { if $0 != Appearance.dark { Appearance.toggle() } },
             toggleRow("Plus marks", PlusMarks.on, note: "⌃⌥=") { PlusMarks.on = $0 },
-            toggleRow("Noise on the windows", Noise.on) { Noise.turn($0) },
             toggleRow("Open at login", SMAppService.mainApp.status == .enabled) { on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
                     SMAppService.openSystemSettingsLoginItems()
@@ -6054,13 +6050,3 @@ let desk = Desk()
 app.delegate = desk
 app.setActivationPolicy(.accessory)
 app.run()
-
-
-extension Noise {
-    /// Settings › Noise: kept here, told to every Re app (and to this one's own glass)
-    static func turn(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: "noise")
-        DistributedNotificationCenter.default().postNotificationName(
-            Notification.Name("com.artursavytskyi.re.noise"), object: on ? "on" : "off", userInfo: nil, deliverImmediately: true)
-    }
-}
