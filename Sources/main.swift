@@ -5345,64 +5345,69 @@ final class KeysPopup: Popup {
     typealias Keys = [(String, String)]
     static let apps: [(name: String, parts: [(String?, Keys)])] = [
         // "@name": a key one can set (a click, then the new keys): the desk's own (DeskKey) or an app's (AppKey,
-        // "@ReSurf.newTab"). Alone, its words are its own; with others ("@a / @b"), the words given.
+        // "@ReSurf.newTab"); several in one line ("@a / @b"), the words given for them all. Words: a few, short.
         ("Re:Desk", [
-            (nil, [("@settings", ""), ("@keys", ""), ("@guide", ""), ("@dashboard", ""), ("@lock", ""), ("@layouts", ""), ("@appearance", ""),
-                   ("@stillWallpaper", ""), ("@blurWallpaper", "")]),
-            ("Windows", [("@focusLeft @focusRight @focusUp @focusDown", "focus the nearest window"),
-                         ("@tradeLeft @tradeRight @tradeUp @tradeDown", "trade places with it"),
-                         ("@resizeLeft @resizeRight @resizeUp @resizeDown", "resize the window"), ("@plusMarks", ""), ("@flush", ""),
-                         ("@almostFull", ""), ("@tiling", ""), ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6 @arrange7 @arrange8 @arrange9", "a layout"),
-                         ("@nextArrangement", ""), ("@promote", ""), ("@pin", ""), ("@otherScreen", ""), ("@focusDesk", ""),
-                         ("@sidesIn", ""), ("@sidesOut", ""), ("@wordsIn", ""), ("@wordsOut", ""),
-                         ("fn A ← → ↑ ↓", "the same in every app's windows")]),
-            ("On the desk", [("@openFile / @openSurf / @openTerm / @openNote", "ReFile / ReSurf / ReTerm / ReNote")]),
-            ("Desktops", [("@desktopUp / @desktopDown", "the desktop above / below"), ("@carryUp / @carryDown", "take the window there"),
-                          ("@wallpaperBack / @wallpaperNext", "previous / next wallpaper"),
-                          ("@desktopMoveUp / @desktopMoveDown", "move the desktop up / down"),
-                          ("@wallpaperMoveBack / @wallpaperMoveNext", "move the wallpaper back / on"),
-                          ("@wallpaperNoise", "noise on the wallpaper on / off")]),
+            (nil, [("@settings", "settings"), ("@keys", "these keys"), ("@guide", "guide"), ("@dashboard", "dashboard"),
+                   ("@lock", "lock"), ("@layouts", "layouts"), ("@appearance", "light / dark")]),
+            ("Windows", [("@focusLeft @focusRight @focusUp @focusDown", "focus"),
+                         ("@tradeLeft @tradeRight @tradeUp @tradeDown", "trade places"),
+                         ("@resizeLeft @resizeRight @resizeUp @resizeDown", "resize"),
+                         ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6 @arrange7 @arrange8 @arrange9", "a layout"),
+                         ("@nextArrangement", "next layout"), ("@promote", "main window"), ("@pin", "pin"),
+                         ("@otherScreen", "other screen"), ("@focusDesk", "window / desk"), ("@tiling", "tiling"),
+                         ("@flush", "flush"), ("@almostFull", "almost full"), ("@plusMarks", "plus marks")]),
+            ("Edges", [("@sidesIn @sidesOut @wordsIn @wordsOut", "nearer / further"), ("fn A ← → ↑ ↓", "every app")]),
+            ("Desktops", [("@desktopUp / @desktopDown", "above / below"), ("@desktopMoveUp / @desktopMoveDown", "move"),
+                          ("@carryUp / @carryDown", "take the window")]),
+            ("Wallpaper", [("@wallpaperBack / @wallpaperNext", "previous / next"), ("@wallpaperMoveBack / @wallpaperMoveNext", "move"),
+                           ("@stillWallpaper", "still / moving"), ("@blurWallpaper", "blur"), ("@wallpaperNoise", "noise")]),
+            ("On the desk", [("@openFile / @openSurf / @openTerm / @openNote", "open an app")]),
         ]),
         ("Re:File", [
-            (nil, [("@ReFile.allInside  ⇧F…P", "all inside"), ("@ReFile.newWindow", ""), ("@ReFile.up / @ReFile.down", "select"),
-                   ("@ReFile.right / @ReFile.enter", "open"), ("@ReFile.left", "the folder above"), ("@ReFile.search", "search"),
-                   ("@ReFile.columns / @ReFile.list", "views"), ("@ReFile.sortName @ReFile.sortKind @ReFile.sortDate @ReFile.sortSize", "sort: name, kind, date, size"),
-                   ("@ReFile.newFolder", "new folder"), ("@ReFile.info", "info"), ("@ReFile.trash", "move to the Trash")]),
-            ("Play", [("@ReFile.folder / @ReFile.songs / @ReFile.radio", "folder / songs / radio"), ("@ReFile.space", "play / pause"),
-                      ("@ReFile.shuffle / @ReFile.repeat", "shuffle / repeat"), ("@ReFile.queue", "queue"), ("@ReFile.keep", "keep a station"),
+            (nil, [("@ReFile.newWindow", "new window"), ("@ReFile.up / @ReFile.down", "select"), ("@ReFile.right / @ReFile.enter", "open"),
+                   ("@ReFile.left", "up a folder"), ("@ReFile.search", "search"), ("@ReFile.allInside  ⇧F…P", "all inside"),
+                   ("@ReFile.columns / @ReFile.list", "views"), ("@ReFile.sortName @ReFile.sortKind @ReFile.sortDate @ReFile.sortSize", "sort"),
+                   ("@ReFile.newFolder", "new folder"), ("@ReFile.info", "info"), ("@ReFile.trash", "trash"),
+                   ("@ReFile.moveUp / @ReFile.moveDown", "move favourite, tag")]),
+            ("Play", [("@ReFile.folder / @ReFile.songs / @ReFile.radio", "folder, songs, radio"), ("@ReFile.space", "play / pause"),
+                      ("@ReFile.shuffle / @ReFile.repeat", "shuffle / repeat"), ("@ReFile.queue", "queue"), ("@ReFile.keep", "keep station"),
                       ("@ReFile.mini", "mini player")]),
             ("View", [("@ReFile.left @ReFile.right @ReFile.space", "turn the page"), ("@ReFile.mini", "manga"), ("@ReFile.full", "full screen")]),
-            ("Table", [("@ReFile.enter", "write in a cell"), ("@ReFile.moreLeft @ReFile.moreRight @ReFile.moreUp @ReFile.moreDown @ReFile.selectAll", "choose more cells"),
-                       ("@ReFile.copy / @ReFile.cut / @ReFile.paste", "copy / cut / paste"),
-                       ("@ReFile.addLeft @ReFile.addRight @ReFile.addUp @ReFile.addDown", "add a column / row"),
-                       ("@ReFile.deleteRow / @ReFile.deleteColumn", "delete the row / column"), ("@ReFile.sortDown / @ReFile.sortUp", "sort by the column"),
+            ("Table", [("@ReFile.enter", "edit a cell"), ("@ReFile.moreLeft @ReFile.moreRight @ReFile.moreUp @ReFile.moreDown @ReFile.selectAll", "select more"),
+                       ("@ReFile.copy / @ReFile.cut / @ReFile.paste", "copy, cut, paste"),
+                       ("@ReFile.addLeft @ReFile.addRight @ReFile.addUp @ReFile.addDown", "add column, row"),
+                       ("@ReFile.deleteRow / @ReFile.deleteColumn", "delete row, column"), ("@ReFile.sortDown / @ReFile.sortUp", "sort"),
                        ("@ReFile.undo / @ReFile.redo", "undo / redo")]),
         ]),
         ("Re:Surf", [
-            (nil, [("@ReSurf.newWindow", ""), ("@ReSurf.newTab", ""), ("@ReSurf.address", ""), ("@ReSurf.closeTab", ""), ("@ReSurf.nextTab", ""),
-                   ("@ReSurf.tabUp / @ReSurf.tabDown", "previous / next tab"), ("@ReSurf.back / @ReSurf.forward", "back / forward"),
-                   ("@ReSurf.reload", ""), ("@ReSurf.favourite", ""), ("@ReSurf.video", ""), ("@ReSurf.pageFull", ""), ("@ReSurf.info", "")]),
-            ("Search", [("@ReSurf.left / @ReSurf.right", "previous / next page"), ("@ReSurf.up / @ReSurf.down  @ReSurf.enter", "choose, open")]),
+            (nil, [("@ReSurf.newWindow", "new window"), ("@ReSurf.newTab", "new tab"), ("@ReSurf.address", "address"),
+                   ("@ReSurf.closeTab", "close tab"), ("@ReSurf.nextTab", "next tab"), ("@ReSurf.tabUp / @ReSurf.tabDown", "tab above / below"),
+                   ("@ReSurf.moveUp / @ReSurf.moveDown", "move the tab"), ("@ReSurf.back / @ReSurf.forward", "back / forward"),
+                   ("@ReSurf.reload", "reload"), ("@ReSurf.favourite", "favourite"), ("@ReSurf.video", "video full"),
+                   ("@ReSurf.pageFull", "page full"), ("@ReSurf.info", "info")]),
+            ("Search", [("@ReSurf.left / @ReSurf.right", "pages"), ("@ReSurf.up / @ReSurf.down  @ReSurf.enter", "choose, open")]),
         ]),
         ("Re:Note", [
-            ("Notes", [("@ReNote.newWindow", ""), ("@ReNote.up / @ReNote.down", "select a note"), ("@ReNote.left / @ReNote.right", "another space"),
-                       ("@ReNote.newNote", "new note"), ("@ReNote.edit / @ReNote.enter", "edit"),
-                       ("@ReNote.search  @ReNote.find", "search"), ("@ReNote.delete", "delete"), ("@ReNote.esc", "home")]),
-            ("A note", [("@ReNote.save", ""), ("@ReNote.esc", "back")]),
-            ("Writing", [("@ReNote.highlight", ""), ("@ReNote.draw", ""), ("@ReNote.undo", ""), ("@ReNote.redo  @ReNote.redoY", "redo")]),
+            (nil, [("@ReNote.newWindow", "new window"), ("@ReNote.up / @ReNote.down", "select"), ("@ReNote.left / @ReNote.right", "space"),
+                   ("@ReNote.newNote", "new note"), ("@ReNote.edit / @ReNote.enter", "edit"), ("@ReNote.search  @ReNote.find", "search"),
+                   ("@ReNote.delete", "delete"), ("@ReNote.esc", "home")]),
+            ("A note", [("@ReNote.save", "save"), ("@ReNote.esc", "back"), ("@ReNote.moveUp / @ReNote.moveDown", "move paragraph"),
+                        ("@ReNote.moveFavUp / @ReNote.moveFavDown", "move favourite")]),
+            ("Writing", [("@ReNote.highlight", "highlight"), ("@ReNote.draw", "draw"), ("@ReNote.undo", "undo"), ("@ReNote.redo  @ReNote.redoY", "redo")]),
             ("Drawing", [("drag", "draw"), ("⌥ drag", "rub out")]),
         ]),
         ("Re:Term", [
-            (nil, [("@ReTerm.newWindow", ""), ("@ReTerm.term / @ReTerm.chat", "TERM / CHAT"), ("@ReTerm.wholeWindow", ""), ("@ReTerm.newConversation", ""),
-                   ("@ReTerm.conversationUp / @ReTerm.conversationDown", "the conversation above / below"), ("@ReTerm.deleteConversation", "")]),
-            ("TERM", [("@ReTerm.up / @ReTerm.down", "the commands before"), ("@ReTerm.tab", "complete"), ("@ReTerm.stop", ""), ("@ReTerm.end", ""),
-                      ("@ReTerm.suspend", ""), ("@ReTerm.bigger / @ReTerm.smaller / @ReTerm.actualSize", "text size")]),
-            ("CHAT", [("@ReTerm.send", ""), ("@ReTerm.newLine", ""), ("@ReTerm.tab", "the next provider"), ("@ReTerm.esc", ""),
-                      ("@ReTerm.up / @ReTerm.down", "what was said before")]),
+            (nil, [("@ReTerm.newWindow", "new window"), ("@ReTerm.term / @ReTerm.chat", "term / chat"), ("@ReTerm.wholeWindow", "whole window"),
+                   ("@ReTerm.newConversation", "new conversation"), ("@ReTerm.conversationUp / @ReTerm.conversationDown", "conversations"),
+                   ("@ReTerm.deleteConversation", "delete it"), ("@ReTerm.moveUp / @ReTerm.moveDown", "move the choice")]),
+            ("Term", [("@ReTerm.up / @ReTerm.down", "history"), ("@ReTerm.tab", "complete"), ("@ReTerm.stop", "stop"), ("@ReTerm.end", "end of input"),
+                      ("@ReTerm.suspend", "suspend"), ("@ReTerm.bigger / @ReTerm.smaller / @ReTerm.actualSize", "text size")]),
+            ("Chat", [("@ReTerm.send", "send"), ("@ReTerm.newLine", "new line"), ("@ReTerm.tab", "next provider"), ("@ReTerm.esc", "stop"),
+                      ("@ReTerm.up / @ReTerm.down", "history")]),
         ]),
     ]
 
-    override func width(on screen: NSRect) -> CGFloat { min(1760, screen.width - 80) }
+    override func width(on screen: NSRect) -> CGFloat { min(1560, screen.width - 120) }
 
     // ── setting a key of one's own ──
 
@@ -5417,10 +5422,8 @@ final class KeysPopup: Popup {
         let button = NSButton(title: "", target: nil, action: nil)
         button.isBordered = false
         button.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: Self.noto(11), .kern: 0.55,
-            .foregroundColor: Self.text.withAlphaComponent(waiting || own.changed ? 1 : 0.6),
-            .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue,
-            .underlineColor: Self.text.withAlphaComponent(waiting ? 0.8 : 0.3),
+            .font: Self.noto(11), .kern: 0.6,
+            .foregroundColor: Self.text.withAlphaComponent(waiting || own.changed ? 1 : 0.5),
         ])
         let action = act { [weak self] _ in self?.record(own) }
         button.target = action
@@ -5499,7 +5502,21 @@ final class KeysPopup: Popup {
         close()
     }
 
-    /// a key and what it does: the key on the left (one's own: a click sets it), the words on the right
+    /// how wide the keys' column is in each app's column: the words start after it
+    private static let keyWidth: CGFloat = 100
+    private static let wordsFont = { Popup.kurale(13) }
+
+    /// what a line says: quiet, short
+    private func say(_ what: String) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString: tr(what))
+        field.font = Self.wordsFont()
+        field.textColor = Self.text.withAlphaComponent(0.85)
+        field.isSelectable = false
+        return field
+    }
+
+    /// a key and what it does: the keys (one's own: a click sets it) in a narrow column, the words just after;
+    /// keys too many for the column on a line of their own, the words under them where the words go
     private func line(_ key: String, _ what: String) -> NSView {
         let parts = key.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         let owns = parts.compactMap { $0.hasPrefix("@") ? Settable(String($0.dropFirst())) : nil }
@@ -5509,106 +5526,195 @@ final class KeysPopup: Popup {
         } else if parts.count == 1, let own = owns.first {
             left = setter(own)
         } else {
-            // several keys, each set by itself, with the words between them ("/") as they are
             let row = NSStackView(views: parts.filter { !$0.isEmpty }.map { part in
                 part.hasPrefix("@") ? (Settable(String(part.dropFirst())).map(setter) ?? keys(part)) : keys(part)
             })
             row.orientation = .horizontal
             row.alignment = .firstBaseline
-            row.spacing = 6
+            row.spacing = 5
             left = row
         }
         let title = what.isEmpty ? (owns.first?.title ?? "") : what
-        // four keys or more (the arrows, the arrangements): the keys on their own line, the words under them
-        if owns.count >= 4 {
-            let under = NSStackView(views: [NSView(), words(title, size: 14)])
-            under.orientation = .horizontal
-            under.alignment = .firstBaseline
-            let both = NSStackView(views: [left, under])
-            both.orientation = .vertical
-            both.alignment = .leading
-            both.spacing = 4
-            under.widthAnchor.constraint(equalTo: both.widthAnchor).isActive = true
-            return both
+        let text = say(title)
+        let line = NSView()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        left.translatesAutoresizingMaskIntoConstraints = false
+        text.translatesAutoresizingMaskIntoConstraints = false
+        line.addSubview(left)
+        line.addSubview(text)
+        let words = Self.keyWidth + 10
+        if left.fittingSize.width > Self.keyWidth {
+            NSLayoutConstraint.activate([
+                left.leadingAnchor.constraint(equalTo: line.leadingAnchor), left.topAnchor.constraint(equalTo: line.topAnchor),
+                text.leadingAnchor.constraint(equalTo: line.leadingAnchor, constant: words),
+                text.trailingAnchor.constraint(lessThanOrEqualTo: line.trailingAnchor),
+                text.topAnchor.constraint(equalTo: left.bottomAnchor, constant: 0), text.bottomAnchor.constraint(equalTo: line.bottomAnchor),
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                left.leadingAnchor.constraint(equalTo: line.leadingAnchor),
+                left.firstBaselineAnchor.constraint(equalTo: text.firstBaselineAnchor),
+                text.leadingAnchor.constraint(equalTo: line.leadingAnchor, constant: words),
+                text.trailingAnchor.constraint(lessThanOrEqualTo: line.trailingAnchor),
+                text.topAnchor.constraint(equalTo: line.topAnchor), text.bottomAnchor.constraint(equalTo: line.bottomAnchor),
+            ])
         }
-        let line = NSStackView(views: [left, NSView(), words(title, size: 14)])
-        line.orientation = .horizontal
-        line.alignment = .firstBaseline
-        line.spacing = 12
         return line
     }
 
-    /// a group's name and its keys, one after another
-    private func entries(_ parts: [(String?, Keys)]) -> [NSView] {
+    /// a group's name: small, spaced, faint
+    private func group(_ name: String) -> NSTextField {
+        NSTextField(labelWithAttributedString: NSAttributedString(string: tr(name).uppercased(), attributes: [
+            .font: Self.noto(9.5), .foregroundColor: Self.text.withAlphaComponent(0.4), .kern: 2.2,
+        ]))
+    }
+
+    /// an app's keys, group after group, a little room before each group
+    private func appColumn(_ parts: [(String?, Keys)]) -> NSStackView {
         var views: [NSView] = []
+        var gapAfter: [NSView] = []
         for (name, list) in parts {
-            if let name { views.append(caption(name)) }
+            if let last = views.last { gapAfter.append(last) }
+            if let name { views.append(group(name)) }
             for (key, what) in list { views.append(line(key, what)) }
         }
-        return views
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 9
+        for v in views where !(v is NSTextField) { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        for v in gapAfter { stack.setCustomSpacing(26, after: v) }
+        for v in views where v is NSTextField { stack.setCustomSpacing(11, after: v) }
+        return stack
     }
 
-    /// a column: its heading and the line under it (if it has them), then its keys; a little room before each group
-    private func stack(_ views: [NSView], head: [NSView]) -> NSStackView {
-        let all = head + views
-        let column = column(all, spacing: 7)
-        for (i, view) in all.enumerated() where view is NSTextField && i > 0 && !head.contains(view) { column.setCustomSpacing(12, after: all[i - 1]) }
-        for view in head { column.setCustomSpacing(16, after: view) }
-        return column
-    }
-
-    private func row(_ columns: [NSView]) -> NSStackView {
+    private func fiveAcross(_ columns: [NSView]) -> NSStackView {
         let row = NSStackView(views: columns)
         row.orientation = .horizontal
         row.alignment = .top
         row.distribution = .fillEqually
-        row.spacing = 44
+        row.spacing = 40
         return row
     }
 
-    /// Five columns across the top (ReFile's long list in two), and ReDesk across the bottom, its keys in five
-    /// columns too: so it all stands on one screen.
+    /// the list, scrolled to where it was (a key set builds it anew)
+    private weak var scroll: NSScrollView?
+    private var scrolledTo: CGFloat = 0
+
+    override func refresh() {
+        if let clip = scroll?.contentView { scrolledTo = clip.bounds.origin.y }
+        super.refresh()
+        guard let scroll else { return }
+        scroll.layoutSubtreeIfNeeded()
+        let most = max(0, (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(scrolledTo, most)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    override func show() {
+        scrolledTo = 0
+        super.show()
+    }
+
+    /// ↑ ↓ (and Space, ⇧Space) scroll the list too
+    override func keyDown(with event: NSEvent) {
+        guard recording == nil, let scroll else { return super.keyDown(with: event) }
+        let page = scroll.contentView.bounds.height * 0.8
+        let step: CGFloat
+        switch Int(event.keyCode) {
+        case kVK_UpArrow: step = -60
+        case kVK_DownArrow: step = 60
+        case kVK_Space: step = event.modifierFlags.contains(.shift) ? -page : page
+        case kVK_PageUp: step = -page
+        case kVK_PageDown: step = page
+        default: return super.keyDown(with: event)
+        }
+        let most = max(0, (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height)
+        let to = min(most, max(0, scroll.contentView.bounds.origin.y + step))
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            scroll.contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: to))
+        }
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// Five columns, an app each (ReDesk first), their names standing across the top; under them the keys,
+    /// scrolled when they are more than the screen holds, fading at the list's edges; a line at the foot.
     override func build() -> NSView {
-        var top: [NSView] = []
-        for app in Self.apps.dropFirst() {
-            if app.name == "Re:File" && app.parts.count > 2 {
-                top.append(stack(entries(Array(app.parts.prefix(2))), head: [heading(app.name), divider()]))
-                top.append(stack(entries(Array(app.parts.dropFirst(2))), head: [heading(" "), divider()]))
-            } else {
-                top.append(stack(entries(app.parts), head: [heading(app.name), divider()]))
-            }
-        }
-        let topRow = row(top)
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let height = min(screen.height - 140, 820) - 80
 
-        // ReDesk: its heading and line across, its keys split into five columns as even as they go
-        let desk = Self.apps[0]
-        let deskViews = entries(desk.parts)
-        let per = Int((Double(deskViews.count) / 5).rounded(.up))
-        var deskColumns: [NSView] = []
-        for start in stride(from: 0, to: deskViews.count, by: per) {
-            deskColumns.append(stack(Array(deskViews[start..<min(start + per, deskViews.count)]), head: []))
-        }
-        while deskColumns.count < 5 { deskColumns.append(NSView()) }
-        let deskRow = row(deskColumns)
-        let deskHead = heading(desk.name)
-        let deskLine = divider()
+        let names = fiveAcross(Self.apps.map { app in
+            NSTextField(labelWithAttributedString: NSAttributedString(string: app.name.uppercased(), attributes: [
+                .font: Self.noto(12), .foregroundColor: Self.text, .kern: 4.8,
+            ]))
+        })
+        let lists = fiveAcross(Self.apps.map { appColumn($0.parts) })
 
-        let footer = words("\(DeskKey.keys.shortcut.text) \(tr("or Esc closes"))  ·  \(DeskKey.settings.shortcut.text) \(tr("settings"))  ·  \(tr("click a key to set your own, ⌫ for its own again"))",
-                           size: 13, alpha: 0.4)
-        let all = NSStackView(views: [topRow, deskHead, deskLine, deskRow, footer])
-        all.orientation = .vertical
-        all.alignment = .centerX
-        all.spacing = 30
-        all.setCustomSpacing(36, after: topRow)
-        all.setCustomSpacing(16, after: deskHead)
-        all.setCustomSpacing(16, after: deskLine)
-        for view in [topRow, deskLine, deskRow] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            view.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true
-        }
-        deskHead.translatesAutoresizingMaskIntoConstraints = false
-        deskHead.leadingAnchor.constraint(equalTo: all.leadingAnchor).isActive = true
+        let document = KeysDocument()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        lists.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(lists)
+        let scroll = FadingScroll()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.verticalScrollElasticity = .allowed
+        scroll.contentView = TopClip()
+        scroll.contentView.drawsBackground = false
+        scroll.documentView = document
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        self.scroll = scroll
+
+        let footer = NSTextField(labelWithAttributedString: NSAttributedString(
+            string: "\(DeskKey.keys.shortcut.text) \(tr("or Esc closes"))   ·   \(tr("click a key to set your own, ⌫ for its own again"))",
+            attributes: [.font: Self.noto(10), .foregroundColor: Self.text.withAlphaComponent(0.35), .kern: 0.6]))
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        names.translatesAutoresizingMaskIntoConstraints = false
+
+        let all = NSView()
+        all.translatesAutoresizingMaskIntoConstraints = false
+        [names, scroll, footer].forEach(all.addSubview)
+        NSLayoutConstraint.activate([
+            all.heightAnchor.constraint(equalToConstant: height),
+            names.topAnchor.constraint(equalTo: all.topAnchor), names.leadingAnchor.constraint(equalTo: all.leadingAnchor),
+            names.trailingAnchor.constraint(equalTo: all.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: names.bottomAnchor, constant: 10),
+            scroll.leadingAnchor.constraint(equalTo: all.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: all.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -14),
+            footer.centerXAnchor.constraint(equalTo: all.centerXAnchor), footer.bottomAnchor.constraint(equalTo: all.bottomAnchor),
+            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            lists.leadingAnchor.constraint(equalTo: document.leadingAnchor), lists.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            lists.topAnchor.constraint(equalTo: document.topAnchor, constant: FadingScroll.fade),
+            lists.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -FadingScroll.fade - 8),
+        ])
         return all
+    }
+}
+
+/// the keys' list, from its top down
+private final class KeysDocument: NSView { override var isFlipped: Bool { true } }
+private final class TopClip: NSClipView { override var isFlipped: Bool { true } }
+
+/// a scroll whose list fades out at its top and foot, as a text's lines do
+private final class FadingScroll: NSScrollView {
+    static let fade: CGFloat = 18
+    private let mask = CAGradientLayer()
+
+    override func layout() {
+        super.layout()
+        wantsLayer = true
+        guard let layer, bounds.height > 0 else { return }
+        let f = Self.fade / bounds.height
+        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(f)), NSNumber(value: Double(1 - f)), 1]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = layer.bounds
+        CATransaction.commit()
+        layer.mask = mask
     }
 }
 
