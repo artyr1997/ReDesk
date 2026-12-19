@@ -3472,7 +3472,7 @@ final class TimeView: DeskView {
     private static func figures() -> String {
         if showsDate {
             let f = DateFormatter()
-            f.setLocalizedDateFormatFromTemplate("ddMMyyyy")
+            f.dateFormat = "dd:MM:yy"  // as the time's figures: 19:12:26
             return f.string(from: Date())
         }
         let twelve = (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
@@ -3532,7 +3532,7 @@ final class TimeView: DeskView {
                 draw(was, cx, mid + rise * goEase, 0.5 * (1 - goEase))
                 draw(ch, cx, mid - rise * (1 - comeEase), 0.5 * comeEase)
             } else {
-                draw(ch, cx, mid, ch == ":" || ch == "." || ch == "/" ? 0.3 : 0.5)
+                draw(ch, cx, mid, ch == ":" ? 0.3 : 0.5)
             }
         }
     }
