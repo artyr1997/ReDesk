@@ -5407,7 +5407,7 @@ final class KeysPopup: Popup {
         ]),
     ]
 
-    override func width(on screen: NSRect) -> CGFloat { min(1560, screen.width - 120) }
+    override func width(on screen: NSRect) -> CGFloat { min(1760, screen.width - 80) }
 
     // ── setting a key of one's own ──
 
@@ -5642,7 +5642,7 @@ final class KeysPopup: Popup {
     /// scrolled when they are more than the screen holds, fading at the list's edges; a line at the foot.
     override func build() -> NSView {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let height = min(screen.height - 140, 820) - 80
+        let height = screen.height - 40 - 80
 
         let names = fiveAcross(Self.apps.map { app in
             NSTextField(labelWithAttributedString: NSAttributedString(string: app.name.uppercased(), attributes: [
