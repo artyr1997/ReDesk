@@ -439,7 +439,8 @@ enum Wallpapers {
         list.swapAt(at, at + delta)
         UserDefaults.standard.set(list.map(\.lastPathComponent), forKey: orderKey)
         justShown = (at + delta, Date())
-        NotificationCenter.default.post(name: .wallpapersListed, object: nil)
+        // the dashes drawn again, the long one gone with it (as many as before: nothing laid out anew)
+        NotificationCenter.default.post(name: .wallpaperChanged, object: nil)
     }
 
     /// the wallpaper last chosen in each appearance
