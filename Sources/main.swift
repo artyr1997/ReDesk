@@ -1292,6 +1292,7 @@ enum DeskKey: String, CaseIterable {
     case desktopMoveUp, desktopMoveDown, wallpaperMoveBack, wallpaperMoveNext, wallpaperNoise
     case openFile, openSurf, openTerm, openNote
     case pieceLeft, pieceRight, pieceUp, pieceDown
+    case showTime, showDate
     case rename1, rename2, rename3, rename4
     case wordsBigger, wordsSmaller, buttonsBigger, buttonsSmaller
 
@@ -1339,6 +1340,7 @@ enum DeskKey: String, CaseIterable {
         case .openNote: "ReNote"
         case .pieceLeft, .pieceRight: "the desktops and the wallpapers (in an app, its side pieces): left / right"
         case .pieceUp, .pieceDown: "the battery (in an app, its title): top / foot"
+        case .showTime, .showDate: "the time at the top / the date in its place"
         case .rename1, .rename2, .rename3, .rename4: "the button in that corner renamed (four characters)"
         case .wordsBigger, .wordsSmaller: "the desk's words bigger / smaller (in an app, its own)"
         case .buttonsBigger, .buttonsSmaller: "the corner words bigger / smaller (in an app, its side buttons)"
@@ -1434,6 +1436,9 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: return Shortcut(key: kVK_RightArrow, flags: ctrlAlt)
         case .pieceUp: return Shortcut(key: kVK_UpArrow, flags: ctrlAlt)
         case .pieceDown: return Shortcut(key: kVK_DownArrow, flags: ctrlAlt)
+        // ⌃ and an arrow: the time or the date (Mission Control's, set aside while ReDesk runs)
+        case .showTime: return Shortcut(key: kVK_UpArrow, flags: .maskControl)
+        case .showDate: return Shortcut(key: kVK_DownArrow, flags: .maskControl)
         // ⌃⌥ and a corner's number: 1 top left, 2 top right, 3 bottom left, 4 bottom right
         case .rename1: return Shortcut(key: kVK_ANSI_1, flags: ctrlAlt)
         case .rename2: return Shortcut(key: kVK_ANSI_2, flags: ctrlAlt)
@@ -1537,6 +1542,8 @@ enum DeskKey: String, CaseIterable {
         case .pieceRight: WidgetSwap.move(.right)
         case .pieceUp: WidgetSwap.move(.up)
         case .pieceDown: WidgetSwap.move(.down)
+        case .showTime: TimeView.showsDate = false
+        case .showDate: TimeView.showsDate = true
         case .rename1: DeskWords.renameAt(0)
         case .rename2: DeskWords.renameAt(1)
         case .rename3: DeskWords.renameAt(2)
@@ -3445,12 +3452,29 @@ final class TimeView: DeskView {
         let t = Timer(fire: Date(timeIntervalSinceReferenceDate: next), interval: 1, repeats: true) { [weak self] _ in self?.second() }
         RunLoop.main.add(t, forMode: .common)
         seconds = t
+        NotificationCenter.default.addObserver(forName: Self.turned, object: nil, queue: .main) { [weak self] _ in self?.second() }
     }
 
     required init?(coder: NSCoder) { nil }
 
-    /// hours and minutes as the Mac tells them (24 hours, or 12 without am / pm)
+    /// the date (day, month, year) in the time's place (⌃↓), or the time (⌃↑); kept across launches
+    static var showsDate: Bool {
+        get { UserDefaults.standard.bool(forKey: "timeShowsDate") }
+        set {
+            guard newValue != showsDate else { return }
+            UserDefaults.standard.set(newValue, forKey: "timeShowsDate")
+            NotificationCenter.default.post(name: turned, object: nil)
+        }
+    }
+    static let turned = Notification.Name("TimeView.turned")
+
+    /// hours and minutes as the Mac tells them (24 hours, or 12 without am / pm); or day, month and year
     private static func figures() -> String {
+        if showsDate {
+            let f = DateFormatter()
+            f.setLocalizedDateFormatFromTemplate("ddMMyyyy")
+            return f.string(from: Date())
+        }
         let twelve = (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
         let f = DateFormatter()
         f.dateFormat = twelve ? "h:mm" : "HH:mm"
@@ -3492,14 +3516,23 @@ final class TimeView: DeskView {
         let out = CGFloat(min(1, t / 0.35)), come = CGFloat(max(0, (t - 0.25) / 0.75))
         let goEase = out * out, comeEase = 1 - pow(1 - come, 3)
         let rise: CGFloat = 4
+        if t < 1, old.count != chars.count {
+            let oldLeft = bounds.midX - CGFloat(old.count) * Self.step / 2
+            for (i, ch) in old.enumerated() {
+                draw(ch, oldLeft + (CGFloat(i) + 0.5) * Self.step, mid + rise * goEase, (ch == ":" ? 0.3 : 0.5) * (1 - goEase))
+            }
+        }
         for (i, ch) in chars.enumerated() {
             let cx = left + (CGFloat(i) + 0.5) * Self.step
             let was: Character? = old.count == chars.count ? old[i] : nil
-            if t < 1, let was, was != ch {
+            if t < 1, old.count != chars.count {
+                // time to date or back: the new figures rise in whole, the old leave above (below)
+                draw(ch, cx, mid - rise * (1 - comeEase), (ch == ":" ? 0.3 : 0.5) * comeEase)
+            } else if t < 1, let was, was != ch {
                 draw(was, cx, mid + rise * goEase, 0.5 * (1 - goEase))
                 draw(ch, cx, mid - rise * (1 - comeEase), 0.5 * comeEase)
             } else {
-                draw(ch, cx, mid, ch == ":" ? 0.3 : 0.5)
+                draw(ch, cx, mid, ch == ":" || ch == "." || ch == "/" ? 0.3 : 0.5)
             }
         }
     }
@@ -5361,7 +5394,7 @@ final class KeysPopup: Popup {
                           ("@carryUp / @carryDown", "take the window")]),
             ("Wallpaper", [("@wallpaperBack / @wallpaperNext", "previous / next"), ("@wallpaperMoveBack / @wallpaperMoveNext", "move"),
                            ("@stillWallpaper", "still / moving"), ("@blurWallpaper", "blur"), ("@wallpaperNoise", "noise")]),
-            ("On the desk", [("@openFile / @openSurf / @openTerm / @openNote", "open an app")]),
+            ("On the desk", [("@openFile / @openSurf / @openTerm / @openNote", "open an app"), ("@showTime / @showDate", "time / date")]),
         ]),
         ("Re:File", [
             (nil, [("@ReFile.newWindow", "new window"), ("@ReFile.up / @ReFile.down", "select"), ("@ReFile.right / @ReFile.enter", "open"),
@@ -5718,8 +5751,21 @@ private final class FadingScroll: NSScrollView {
     }
 }
 
+/// Mission Control's ⌃↑ and App Exposé's ⌃↓ are the time's and the date's while ReDesk runs (the Mac would
+/// take them before the desk sees them); given back when it quits. Not kept: a restart gives them back too.
+enum MissionKeys {
+    private typealias SetEnabled = @convention(c) (Int32, Bool) -> Int32
+    static func give(back: Bool) {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSSetSymbolicHotKeyEnabled") else { return }
+        let set = unsafeBitCast(symbol, to: SetEnabled.self)
+        // 32 Mission Control, 33 the app's windows (and their slow-key twins, 34 and 35)
+        for id: Int32 in [32, 33, 34, 35] { _ = set(id, back) }
+    }
+}
+
 final class Desk: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
+        MissionKeys.give(back: true)
         InkCursors.restore()
         LidLight.shared.stop()
     }
@@ -5738,6 +5784,7 @@ final class Desk: NSObject, NSApplicationDelegate {
     private var otherStrips: [DeskWindow] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MissionKeys.give(back: false)
         // ReDesk shows no menu bar, but its fields (the dashboard's Wi-Fi password) still want ⌘X ⌘C ⌘V ⌘A ⌘Z:
         // key equivalents reach them through a main menu, so it has an Edit menu nobody sees
         let edit = NSMenu(title: "Edit")
@@ -5773,7 +5820,7 @@ final class Desk: NSObject, NSApplicationDelegate {
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
         }
         timeWindow.ignoresMouseEvents = true
-        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
+        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.showDate.shortcut.text): the date (day, month, year), \(DeskKey.showTime.shortcut.text): the time again. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
         timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
         if Self.showTime { windows.append(timeWindow) }
