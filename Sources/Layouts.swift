@@ -234,7 +234,7 @@ final class LayoutsPopup: Popup {
 /// The layouts one after another, as slides: the one shown drawn as the screen with its windows' places.
 /// A place is chosen with a click (Tab the next); cut in two with a double click (along its longer side, ⌥ the
 /// other way) or V (side by side) / H (one above the other); taken out with ⌫; made bigger that way with ⇧ and
-/// an arrow; the lines between them dragged. ← → the other layouts, ↑ ↓ how many windows a builtin is shown
+/// an arrow; the lines between them dragged. ← → the other layouts (⌘⇧← ⌘⇧→ this one moved among them), ↑ ↓ how many windows a builtin is shown
 /// with, N a new one, ⇧⌫ this one deleted, ↩ this one used, Esc closes. A builtin changed becomes one's own
 /// (as it is shown). Every change kept at once, and the windows tiled by it again if it is the one in use.
 final class PlanBoard: NSView, NSTextFieldDelegate {
@@ -402,7 +402,7 @@ final class PlanBoard: NSView, NSTextFieldDelegate {
         }
 
         let hints = [
-            "←  →  layouts      ↑  ↓  windows shown      ↩  use it      N  new      R  rename      ⇧⌫  delete it",
+            "←  →  layouts      ⌘⇧←  →  move it      ↑  ↓  windows shown      ↩  use it      N  new      R  rename      ⇧⌫  delete it",
             "click  a place      double click · V · H  cut it      drag  the lines      ⇧ arrows  bigger      ⌫  take it out",
         ]
         text(hints[0].uppercased(), 10, 0.5, kern: 1.6, at: 40)
@@ -474,6 +474,17 @@ final class PlanBoard: NSView, NSTextFieldDelegate {
         Plans.all = list
         shown = min(shown, list.count - 1)
         selected = nil
+        needsDisplay = true
+    }
+
+    /// ⌘⇧← / ⌘⇧→: the layout shown traded with the one before or after it (its number, ⌘1…⌘9, with it)
+    private func move(_ way: Int) {
+        endNaming(keep: true)
+        var list = plans
+        guard pending == nil, list.indices.contains(shown), list.indices.contains(shown + way) else { return NSSound.beep() }
+        list.swapAt(shown, shown + way)
+        Plans.all = list
+        shown += way
         needsDisplay = true
     }
 
@@ -616,6 +627,8 @@ final class PlanBoard: NSView, NSTextFieldDelegate {
         case (kVK_Escape, _): window?.close()
         case (kVK_LeftArrow, []): go(-1)
         case (kVK_RightArrow, []): go(1)
+        case (kVK_LeftArrow, [.command, .shift]): move(-1)
+        case (kVK_RightArrow, [.command, .shift]): move(1)
         case (kVK_UpArrow, []):
             guard !isOwn, !arrangement.stacks, count < 9 else { return NSSound.beep() }
             count += 1; needsDisplay = true
