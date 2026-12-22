@@ -3549,6 +3549,17 @@ final class TimeView: DeskView {
     }
 }
 
+/// A white + in the middle of the screen: two thin strokes, nothing else.
+final class CrossView: DeskView {
+    static let size: CGFloat = 44
+    override func draw(_ dirtyRect: NSRect) {
+        let w: CGFloat = 2
+        ink(0.9).setFill()
+        NSRect(x: bounds.midX - w / 2, y: 0, width: w, height: bounds.height).fill()
+        NSRect(x: 0, y: bounds.midY - w / 2, width: bounds.width, height: w).fill()
+    }
+}
+
 /// The battery where the wave was: its charge, a number alone, in the time's letters, nothing else (none on a
 /// Mac without a battery).
 final class ChargeView: DeskView {
@@ -5824,6 +5835,13 @@ final class Desk: NSObject, NSApplicationDelegate {
         timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
         if Self.showTime { windows.append(timeWindow) }
+        // a white + in the middle of the screen (what it does comes later); only to look at for now
+        let crossWindow = DeskWindow(view: CrossView(frame: .zero)) { l in
+            NSRect(x: l.area.midX - CrossView.size / 2, y: l.area.midY - CrossView.size / 2, width: CrossView.size, height: CrossView.size)
+        }
+        crossWindow.ignoresMouseEvents = true
+        crossWindow.hint = { Hint(name: "Cross", words: "The middle of the screen.") }
+        windows.append(crossWindow)
 
         layout()
         NotificationCenter.default.addObserver(
