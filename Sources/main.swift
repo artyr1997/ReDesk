@@ -3549,13 +3549,13 @@ final class TimeView: DeskView {
     }
 }
 
-/// A white + in the middle of the screen: two thin strokes, as the chosen mark, the upright one half as long, nothing else.
+/// A white + in the middle of the screen: two thin faint strokes, the upright one half as long, nothing else.
 final class CrossView: DeskView {
     static let size: CGFloat = 44
     override func draw(_ dirtyRect: NSRect) {
         let w: CGFloat = 2
-        // as the side pieces' chosen mark; the upright stroke half as long as the level one
-        strong.setFill()
+        // as faint as the side pieces' marks not chosen; the upright stroke half as long as the level one
+        faint.setFill()
         let up = bounds.width / 2
         NSRect(x: bounds.midX - w / 2, y: bounds.midY - up / 2, width: w, height: up).fill()
         NSRect(x: 0, y: bounds.midY - w / 2, width: bounds.width, height: w).fill()
