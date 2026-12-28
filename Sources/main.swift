@@ -1158,7 +1158,7 @@ struct AppKey: Equatable {
         key("ReSurf", "back", "back", 33, .maskCommand),
         key("ReSurf", "forward", "forward", 30, .maskCommand),
         key("ReSurf", "reload", "reload", 15, .maskCommand),
-        key("ReSurf", "favourite", "favourite", 2, .maskCommand),
+        key("ReSurf", "favourite", "favourite", 2, [.maskCommand, .maskShift]),
         key("ReSurf", "video", "video fills the page", 3, .maskCommand),
         key("ReSurf", "pageFull", "page fills the window", 3, [.maskCommand, .maskShift]),
         key("ReSurf", "info", "info", 34, .maskCommand),
@@ -1181,7 +1181,6 @@ struct AppKey: Equatable {
         key("ReNote", "esc", "home, back", 53, []),
         key("ReNote", "save", "save", 1, .maskCommand),
         key("ReNote", "highlight", "highlight", 11, .maskCommand),
-        key("ReNote", "draw", "draw", 2, .maskCommand),
         key("ReNote", "undo", "undo", 6, .maskCommand),
         key("ReNote", "redo", "redo", 6, [.maskCommand, .maskShift]),
         key("ReNote", "redoY", "redo", 16, .maskControl),
@@ -1374,7 +1373,7 @@ enum DeskKey: String, CaseIterable {
         case .keys: return Shortcut(key: kVK_ANSI_Slash, flags: cmd)
         case .guide: return Shortcut(key: kVK_ANSI_G, flags: cmd)
         case .hints: return Shortcut(key: kVK_ANSI_I, flags: cmd)
-        case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: cmdShift)
+        case .dashboard: return Shortcut(key: kVK_ANSI_D, flags: cmd)
         case .lock: return Shortcut(key: kVK_Escape, flags: cmd)
         case .layouts: return Shortcut(key: kVK_ANSI_L, flags: cmd)
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
@@ -5426,8 +5425,7 @@ final class KeysPopup: Popup {
                    ("@ReNote.delete", "delete"), ("@ReNote.esc", "home")]),
             ("A note", [("@ReNote.save", "save"), ("@ReNote.esc", "back"), ("@ReNote.moveUp / @ReNote.moveDown", "move paragraph"),
                         ("@ReNote.moveFavUp / @ReNote.moveFavDown", "move favourite")]),
-            ("Writing", [("@ReNote.highlight", "highlight"), ("@ReNote.draw", "draw"), ("@ReNote.undo", "undo"), ("@ReNote.redo  @ReNote.redoY", "redo")]),
-            ("Drawing", [("drag", "draw"), ("⌥ drag", "rub out")]),
+            ("Writing", [("@ReNote.highlight", "highlight"), ("@ReNote.undo", "undo"), ("@ReNote.redo  @ReNote.redoY", "redo")]),
         ]),
         ("Re:Term", [
             (nil, [("@ReTerm.newWindow", "new window"), ("@ReTerm.term / @ReTerm.chat", "term / chat"), ("@ReTerm.wholeWindow", "whole window"),
