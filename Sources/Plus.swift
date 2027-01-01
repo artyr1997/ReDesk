@@ -241,3 +241,93 @@ final class PlusView: NSView {
         path.stroke()
     }
 }
+
+/// The plus grid (⌃⌘=, Settings › Plus grid): over the wallpaper, under the windows and the desk's corners, a
+/// + every 8 points across every screen, faint, as a layout grid in a design tool: the measure the buttons,
+/// the windows and the gaps between them keep to. Centred on each screen, so both sides end alike. No click
+/// reaches it; turned on or off, it fades.
+enum PlusGrid {
+    private static let key = "plusGrid"
+    /// from one + to the next
+    static let step: CGFloat = 8
+    /// each arm of a +, from its middle, and its line
+    static let arm: CGFloat = 2
+    static let line: CGFloat = 1
+    static let ink = NSColor(white: 1, alpha: 0.09)
+
+    static var on: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key)
+            apply(fade: true)
+        }
+    }
+
+    private static var layers: [NSWindow] = []
+    private static var watching = false
+
+    /// on or off, as kept; again when the screens change
+    static func apply(fade: Bool = false) {
+        if !watching {
+            watching = true
+            NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+                apply()
+            }
+        }
+        let old = layers
+        layers = []
+        let duration = fade && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.3 : 0
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = duration
+            old.forEach { $0.animator().alphaValue = 0 }
+        }, completionHandler: { old.forEach { $0.orderOut(nil) } })
+        guard on else { return }
+        layers = NSScreen.screens.map { screen in
+            let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            // over the wallpaper, its blur and noise (the desktop's level and a few above), under the desk's
+            // corners and pieces (the icons' level) and every window
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 4)
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+            window.isReleasedWhenClosed = false
+            window.contentView = GridView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            window.setFrame(screen.frame, display: false)
+            window.alphaValue = duration > 0 ? 0 : 1
+            window.orderFrontRegardless()
+            return window
+        }
+        if duration > 0 {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = duration
+                layers.forEach { $0.animator().alphaValue = 1 }
+            }
+        }
+    }
+
+    private final class GridView: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            let step = PlusGrid.step, arm = PlusGrid.arm
+            // a + on the middle of the screen, and every step from it
+            let x0 = bounds.midX.truncatingRemainder(dividingBy: step), y0 = bounds.midY.truncatingRemainder(dividingBy: step)
+            let path = NSBezierPath()
+            var x = x0 + ((dirtyRect.minX - x0) / step).rounded(.down) * step
+            while x <= dirtyRect.maxX + arm {
+                var y = y0 + ((dirtyRect.minY - y0) / step).rounded(.down) * step
+                while y <= dirtyRect.maxY + arm {
+                    path.move(to: NSPoint(x: x - arm, y: y))
+                    path.line(to: NSPoint(x: x + arm, y: y))
+                    path.move(to: NSPoint(x: x, y: y - arm))
+                    path.line(to: NSPoint(x: x, y: y + arm))
+                    y += step
+                }
+                x += step
+            }
+            path.lineWidth = PlusGrid.line
+            PlusGrid.ink.setStroke()
+            path.stroke()
+        }
+    }
+}
