@@ -1,23 +1,17 @@
 import AppKit
 
-/// Plus (an experiment, Settings › Plus marks): the Re apps' windows' corners marked with a thin + (other
+/// Plus, with the plus grid (⌃⌘=): the Re apps' windows' corners marked with a thin + (other
 /// apps' windows none, though they still hide a corner under them), as a print's
 /// crop marks. A clear layer over the windows on each screen, which no click reaches, draws them; the
 /// windows' frames are read from the window server, twenty times a second, so the marks follow a window
 /// as it moves. A corner under another window has none.
 enum PlusMarks {
-    private static let key = "plus"
     /// each arm of a +, from its middle, and its line
     static let arm: CGFloat = 7
     static let line: CGFloat = 1.5
 
-    static var on: Bool {
-        get { UserDefaults.standard.bool(forKey: key) }
-        set {
-            UserDefaults.standard.set(newValue, forKey: key)
-            apply()
-        }
-    }
+    /// with the plus grid only
+    static var on: Bool { PlusGrid.on }
 
     private static var layers: [NSWindow] = []
     private static var timer: Timer?
@@ -34,10 +28,10 @@ enum PlusMarks {
         if !watching {
             watching = true
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-                if on || PlusGrid.on { apply() }
+                if on { apply() }
             }
         }
-        guard on || PlusGrid.on else { return }
+        guard on else { return }
         layers = NSScreen.screens.map { screen in
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isOpaque = false
@@ -70,7 +64,7 @@ enum PlusMarks {
     /// to another desktop: the marks fade away while the windows slide, and come back with them in their places
     private static var paused = 0
     static func pause(for seconds: Double) {
-        guard on || PlusGrid.on else { return }
+        guard on else { return }
         paused += 1
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.12

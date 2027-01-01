@@ -93,7 +93,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘1 … ⌘6 | an arrangement |
 | ⌃⌥Space | next arrangement |
 | ⌃⌥↩ | the window becomes the main one |
-| ⌃⌥- / ⌘0 / ⌃⌥= | flush / almost full / plus marks |
+| ⌃⌥- / ⌘0 | flush / almost full |
 | ⌘= / ⌘- | words bigger / smaller (the desk's, or the app's in front) |
 | ⌘⇧= / ⌘⇧- | corner words / side buttons bigger / smaller |
 | ⌃⌥P | pin the window to its place |

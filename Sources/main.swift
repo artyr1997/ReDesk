@@ -1322,7 +1322,7 @@ enum Settable: Equatable {
 /// The desk's own keys, each one a thing it does: as they come, or as set in the keys' popup (⌘/), kept.
 enum DeskKey: String, CaseIterable {
     case settings, keys, guide, hints, dashboard, lock, layouts, appearance, stillWallpaper, blurWallpaper
-    case plusMarks, plusGrid, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
+    case plusGrid, flush, almostFull, tiling, nextArrangement, promote, pin, otherScreen, focusDesk, sidesIn, sidesOut, wordsIn, wordsOut
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6, arrange7, arrange8, arrange9
@@ -1347,7 +1347,6 @@ enum DeskKey: String, CaseIterable {
         case .appearance: "light / dark"
         case .stillWallpaper: "video wallpaper still / moving"
         case .blurWallpaper: "blur the wallpaper on / off"
-        case .plusMarks: "plus marks on / off"
         case .plusGrid: "the plus grid behind the windows on / off"
         case .flush: "flush on / off"
         case .almostFull: "almost full on / off"
@@ -1419,7 +1418,6 @@ enum DeskKey: String, CaseIterable {
         case .appearance: return Shortcut(key: kVK_ANSI_T, flags: cmdShift)
         case .stillWallpaper: return Shortcut(key: kVK_ANSI_M, flags: cmdShift)
         case .blurWallpaper: return Shortcut(key: kVK_ANSI_B, flags: cmdShift)
-        case .plusMarks: return Shortcut(key: kVK_ANSI_Equal, flags: ctrlAlt)
         case .plusGrid: return Shortcut(key: kVK_ANSI_Equal, flags: [.maskControl, .maskCommand])
         case .flush: return Shortcut(key: kVK_ANSI_Minus, flags: ctrlAlt)
         case .almostFull: return Shortcut(key: kVK_ANSI_0, flags: cmd)
@@ -1534,7 +1532,6 @@ enum DeskKey: String, CaseIterable {
         case .appearance: Appearance.toggle()
         case .stillWallpaper: LiveWallpaper.shared.frozen.toggle(); CommandKeys.refreshSettings()
         case .blurWallpaper: WallpaperBlur.on.toggle(); CommandKeys.refreshSettings()
-        case .plusMarks: PlusMarks.on.toggle(); CommandKeys.refreshSettings()
         case .plusGrid: PlusGrid.on.toggle(); CommandKeys.refreshSettings()
         case .flush: Tiler.shared.flush.toggle(); CommandKeys.refreshSettings()
         case .almostFull: Tiler.shared.almostFull.toggle(); CommandKeys.refreshSettings()
@@ -1598,7 +1595,7 @@ enum DeskKey: String, CaseIterable {
 }
 
 /// The desk's ⌘ keys, only while the desk or one of the Re apps is in front (elsewhere they keep their usual
-/// meaning): ⌘, settings, ⌘/ the keys, ⌘Esc lock screen, ⌘L the layouts, ⌃⌥= plus marks, ⌃⌘= plus grid, ⌃⌥- flush,
+/// meaning): ⌘, settings, ⌘/ the keys, ⌘Esc lock screen, ⌘L the layouts, ⌃⌘= plus grid, ⌃⌥- flush,
 /// ⌘0 almost full, ⌘. tiling, ⌘1…⌘9 a layout; ⌘ arrows the focus to the nearest window, ⌘⌥ arrows
 /// trade places with it, ⌘fn arrows resize it; ⌥↑ / ⌥↓ the desktop above / below, ⌘⌃↑ / ⌘⌃↓ the window
 /// in front taken there; ⌥← / ⌥→ the previous / next wallpaper. While something is being typed, ⌘ and ⌥
@@ -5673,7 +5670,6 @@ final class SettingsPopup: Popup {
         desk += [
             toggleRow("Ink cursors", InkCursors.on) { InkCursors.on = $0 },
             toggleRow("Dark appearance", Appearance.dark, note: "⌘⇧T") { if $0 != Appearance.dark { Appearance.toggle() } },
-            toggleRow("Plus marks", PlusMarks.on, note: "⌃⌥=") { PlusMarks.on = $0 },
             toggleRow("Plus grid", PlusGrid.on, note: DeskKey.plusGrid.shortcut.text) { PlusGrid.on = $0 },
             toggleRow("Open at login", SMAppService.mainApp.status == .enabled) { on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
@@ -5740,7 +5736,7 @@ final class KeysPopup: Popup {
                          ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6 @arrange7 @arrange8 @arrange9", "a layout"),
                          ("@nextArrangement", "next layout"), ("@promote", "main window"), ("@pin", "pin"),
                          ("@otherScreen", "other screen"), ("@focusDesk", "window / desk"), ("@tiling", "tiling"),
-                         ("@flush", "flush"), ("@almostFull", "almost full"), ("@plusMarks", "plus marks"), ("@plusGrid", "plus grid")]),
+                         ("@flush", "flush"), ("@almostFull", "almost full"), ("@plusGrid", "plus grid")]),
             ("Edges", [("@sidesIn @sidesOut @wordsIn @wordsOut", "nearer / further"), ("fn A ← → ↑ ↓", "every app")]),
             ("Desktops", [("@desktopUp / @desktopDown", "above / below"), ("@desktopMoveUp / @desktopMoveDown", "move"),
                           ("@carryUp / @carryDown", "take the window")]),

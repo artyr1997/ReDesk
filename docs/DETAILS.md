@@ -42,7 +42,6 @@ Around them:
 | ⌥↑ / ⌥↓ | on the desk, in the Re apps | the desktop above / below |
 | ⌘⌃↑ / ⌘⌃↓ | on the desk, in the Re apps | the window in front to the desktop above / below, and there with it |
 | ⌥← / ⌥→ | on the desk, in the Re apps | previous / next wallpaper |
-| ⌃⌥= | on the desk, in the Re apps | plus marks on / off |
 | ⌃⌥- | on the desk, in the Re apps | Flush on / off |
 | ⌘0 | on the desk, in the Re apps | Almost Full on / off |
 | ⌘. | on the desk, in the Re apps | tiling on / off |
