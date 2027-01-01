@@ -252,7 +252,7 @@ final class PlusView: NSView {
 enum PlusGrid {
     private static let key = "plusGrid"
     /// the grid's distance is never more than this (the corner's distance cut into as many parts as that takes)
-    static let most: CGFloat = 56
+    static let most: CGFloat = 100
 
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
@@ -339,48 +339,41 @@ enum PlusGrid {
     private final class GridView: NSView {
         var pieces: [NSRect] = [] { didSet { needsDisplay = true } }
 
+        /// One board of pluses, all the same distance apart, made of the desk's own measures: across, the
+        /// distance from the screen's edge to the side columns (5% of the width: the corner words and the side
+        /// dashes stand on the first line, the windows begin on the second, the columns on the far side end
+        /// it); down, the one from the top to the words' line (the windows' top and foot on it). So the board
+        /// runs through the edges, the columns, the words' lines and the windows' edges, and is even between
+        /// them: what hangs on the desk hangs on its pluses. None under a piece's letters or dashes.
         override func draw(_ dirtyRect: NSRect) {
             let arm = PlusMarks.arm
-            let corners = pieces.flatMap { r in
-                [NSPoint(x: r.minX, y: r.minY), NSPoint(x: r.maxX, y: r.minY), NSPoint(x: r.minX, y: r.maxY), NSPoint(x: r.maxX, y: r.maxY)]
-            }
-            // the top left piece's top left corner: the grid runs through it and the screen's edges
-            let anchor = corners.min { ($0.x - bounds.minX) + (bounds.maxY - $0.y) < ($1.x - bounds.minX) + (bounds.maxY - $1.y) }
-                ?? NSPoint(x: bounds.minX + 48, y: bounds.maxY - 48)
+            let l = Layout(area: bounds)
             func step(_ d: CGFloat) -> CGFloat {
-                let d = max(d, 16)
+                let d = max(d, 24)
                 return d / (d / PlusGrid.most).rounded(.up)
             }
-            let sx = step(anchor.x - bounds.minX), sy = step(bounds.maxY - anchor.y)
-            let x0 = anchor.x.truncatingRemainder(dividingBy: sx), y0 = anchor.y - ((anchor.y - bounds.minY) / sy).rounded(.down) * sy
-
-            func plus(_ path: NSBezierPath, _ p: NSPoint) {
-                // on the pixel grid, so the line is sharp (as the windows' marks)
-                let x = p.x.rounded() + 0.25, y = p.y.rounded() - 0.25
-                path.move(to: NSPoint(x: x - arm, y: y)); path.line(to: NSPoint(x: x + arm, y: y))
-                path.move(to: NSPoint(x: x, y: y - arm)); path.line(to: NSPoint(x: x, y: y + arm))
-            }
-            // the grid, faint; none where a piece's own + stands
-            let grid = NSBezierPath()
+            let sx = step(l.leftX - bounds.minX), sy = step(bounds.maxY - l.topWord)
+            // through the left column and the top words' line (and so the edges, as far from them as a step)
+            let x0 = l.leftX - ((l.leftX - bounds.minX) / sx).rounded(.down) * sx
+            let y0 = l.topWord - ((l.topWord - bounds.minY) / sy).rounded(.down) * sy
+            let path = NSBezierPath()
             var x = x0
             while x <= bounds.maxX + 0.5 {
                 var y = y0
                 while y <= bounds.maxY + 0.5 {
-                    let p = NSPoint(x: x, y: y)
-                    if !corners.contains(where: { abs($0.x - p.x) < arm * 1.5 && abs($0.y - p.y) < arm * 1.5 }) { plus(grid, p) }
+                    if !pieces.contains(where: { $0.insetBy(dx: -2, dy: 2).contains(NSPoint(x: x, y: y)) }) {
+                        // on the pixel grid, so the line is sharp (as the windows' marks)
+                        let px = x.rounded() + 0.25, py = y.rounded() - 0.25
+                        path.move(to: NSPoint(x: px - arm, y: py)); path.line(to: NSPoint(x: px + arm, y: py))
+                        path.move(to: NSPoint(x: px, y: py - arm)); path.line(to: NSPoint(x: px, y: py + arm))
+                    }
                     y += sy
                 }
                 x += sx
             }
-            grid.lineWidth = PlusMarks.line
-            ink(0.16).setStroke()
-            grid.stroke()
-            // the pieces' corners, as strong as the windows' marks
-            let marks = NSBezierPath()
-            for p in corners { plus(marks, p) }
-            marks.lineWidth = PlusMarks.line
-            ink(0.45).setStroke()
-            marks.stroke()
+            path.lineWidth = PlusMarks.line
+            ink(0.2).setStroke()
+            path.stroke()
         }
     }
 }
