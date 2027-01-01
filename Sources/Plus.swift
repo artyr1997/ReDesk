@@ -343,10 +343,10 @@ enum PlusGrid {
         /// None under a piece's letters or dashes.
         override func draw(_ dirtyRect: NSRect) {
             let arm = PlusMarks.arm
-            let (s, across, down) = PlusGrid.cells(bounds.size)
+            let b = PlusGrid.board(bounds)
+            let s = b.side, across = b.across, down = b.down
             // the same room left at the left and the right, at the top and the bottom
-            let x0 = bounds.minX + (bounds.width - CGFloat(across) * s) / 2
-            let y0 = bounds.minY + (bounds.height - CGFloat(down) * s) / 2
+            let x0 = b.x0, y0 = b.y0
             let path = NSBezierPath()
             for i in 0...across {
                 for j in 0...down {
@@ -363,6 +363,47 @@ enum PlusGrid {
             ink(0.2).setStroke()
             path.stroke()
         }
+    }
+
+    /// The board on a screen (its frame): where its lines run. The desk's pieces and the windows stand on
+    /// it: the windows' edges on its lines, the side dashes four cells tall in the middle, the day and the
+    /// wave halfway between the two outermost lines at the top and the bottom.
+    struct Board {
+        let area: NSRect
+        let side: CGFloat
+        let across: Int, down: Int
+        var x0: CGFloat { area.minX + (area.width - CGFloat(across) * side) / 2 }
+        var y0: CGFloat { area.minY + (area.height - CGFloat(down) * side) / 2 }
+        /// the lines across (from the bottom) and down (from the left)
+        func row(_ j: Int) -> CGFloat { y0 + CGFloat(j) * side }
+        func column(_ i: Int) -> CGFloat { x0 + CGFloat(i) * side }
+        /// the line nearest a place, kept within `least`…`most` (a line further in when the nearest is outside)
+        func nearestRow(_ y: CGFloat, least: CGFloat = -.infinity, most: CGFloat = .infinity) -> CGFloat {
+            var j = Int(((y - y0) / side).rounded())
+            while row(j) < least - 0.5 { j += 1 }
+            while row(j) > most + 0.5 { j -= 1 }
+            return row(j)
+        }
+        func nearestColumn(_ x: CGFloat, least: CGFloat = -.infinity, most: CGFloat = .infinity) -> CGFloat {
+            var i = Int(((x - x0) / side).rounded())
+            while column(i) < least - 0.5 { i += 1 }
+            while column(i) > most + 0.5 { i -= 1 }
+            return column(i)
+        }
+        /// a rect with its edges on the nearest lines, within `bounds`
+        func snap(_ r: NSRect, within bounds: NSRect) -> NSRect {
+            let minX = nearestColumn(r.minX, least: bounds.minX, most: bounds.maxX)
+            let maxX = nearestColumn(r.maxX, least: bounds.minX, most: bounds.maxX)
+            let minY = nearestRow(r.minY, least: bounds.minY, most: bounds.maxY)
+            let maxY = nearestRow(r.maxY, least: bounds.minY, most: bounds.maxY)
+            guard maxX - minX >= side, maxY - minY >= side else { return r }
+            return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
+    }
+
+    static func board(_ area: NSRect) -> Board {
+        let c = cells(area.size)
+        return Board(area: area, side: c.side, across: c.across, down: c.down)
     }
 
     /// The cells for a screen: their side, and how many across and down. Whole cells across the width, as

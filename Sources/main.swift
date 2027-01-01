@@ -351,10 +351,16 @@ struct Layout {
     var bottomWord: CGFloat { area.minY + area.height * SideMargin.down.share(for: area) }
     /// the dots on the left and the battery on the right share this length, around the middle
     var sideLength: CGFloat { area.height * 0.22 }
-    /// the day line: halfway between the top of the screen and the tops of FILE and SURF (the windows' top)
-    var dayLine: CGFloat { (topWord + area.maxY) / 2 }
-    /// the wave: halfway between the bottom of the screen and the feet of TERM and NOTE (the windows' foot)
-    var waveLine: CGFloat { (bottomWord + area.minY) / 2 }
+    /// the day line: halfway between the two topmost lines of the plus board (Plus.swift)
+    var dayLine: CGFloat { let b = PlusGrid.board(area); return b.row(b.down) - b.side / 2 }
+    /// the wave: halfway between the board's two lowest lines
+    var waveLine: CGFloat { let b = PlusGrid.board(area); return b.row(0) + b.side / 2 }
+    /// the side dashes (desktops, wallpapers): four of the board's cells tall, around the middle, on its lines
+    var sideBox: (minY: CGFloat, height: CGFloat) {
+        let b = PlusGrid.board(area)
+        let top = b.nearestRow(area.midY + 2 * b.side)
+        return (top - 4 * b.side, 4 * b.side)
+    }
     /// where tiled windows go: from the tops of FILE and SURF down to the feet of TERM and NOTE, and across
     /// as far from the side columns as those are from the screen's edges (the columns stand at 5%, the
     /// windows begin at 10%) (a Layout of the whole screen, as the words are placed by it)
@@ -2203,7 +2209,8 @@ final class Tiler {
         let layout = Layout(area: visible)
         let almost = NSRect(x: layout.area.minX + edgeGap, y: layout.area.minY + edgeGap,
                             width: layout.area.width - edgeGap * 2, height: layout.area.height - edgeGap)
-        return almostFull ? almost : Layout(area: screen.frame).tiles
+        let r = almostFull ? almost : Layout(area: screen.frame).tiles
+        return PlusGrid.board(screen.frame).snap(r, within: layout.area)
     }
 
     /// each other screen's windows and their places there
@@ -2572,7 +2579,9 @@ final class Tiler {
         // Almost Full: right under the top (the menu bar, or the apps' strip where it hides), `tileGap` from the other edges
         let almost = NSRect(x: layout.area.minX + edgeGap, y: layout.area.minY + edgeGap,
                             width: layout.area.width - edgeGap * 2, height: layout.area.height - edgeGap)
-        return almostFull ? almost : Layout(area: screen.frame).tiles
+        // the edges on the plus board's lines (Plus.swift), within what the screen leaves
+        let r = almostFull ? almost : Layout(area: screen.frame).tiles
+        return PlusGrid.board(screen.frame).snap(r, within: layout.area)
     }
 
     private func places() -> [NSRect] {
@@ -3590,9 +3599,9 @@ final class WallpaperView: DeskView {
         needsDisplay = true
     }
 
-    /// the dashes around the middle of the view, the first wallpaper highest
+    /// the dashes around the middle of the view, the first wallpaper highest (more than fit: around the one on the desk)
     private func centre(_ i: Int) -> CGFloat {
-        bounds.midY + (CGFloat(Wallpapers.all.count - 1) / 2 - CGFloat(i)) * Self.spacing
+        dashCentre(i, count: Wallpapers.all.count, chosen: chosen ?? 0, in: bounds, spacing: Self.spacing)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -3602,17 +3611,39 @@ final class WallpaperView: DeskView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        for i in Wallpapers.all.indices {
-            let now = i == chosen
-            let width: CGFloat = now ? 20 : 10
-            (now ? strong : faint).setFill()
-            NSBezierPath(roundedRect: NSRect(x: bounds.midX - width / 2, y: centre(i) - 1, width: width, height: 2),
-                         xRadius: 1, yRadius: 1).fill()
-        }
+        for i in Wallpapers.all.indices { drawDash(at: centre(i), now: i == chosen, in: bounds) }
     }
 }
 
 let diamondSize: CGFloat = 13
+
+/// the room at each end of a side column of dashes where they fade out
+private let dashFade: CGFloat = 28
+
+/// Where the i-th of a column of dashes stands in a box of its own height (the side dashes: four of the plus
+/// board's cells): all of them around its middle when they fit; when more, around the chosen one, the column's
+/// ends not pulled in from the box's ends.
+func dashCentre(_ i: Int, count: Int, chosen: Int, in box: NSRect, spacing: CGFloat) -> CGFloat {
+    let last = CGFloat(max(count - 1, 0))
+    var middle = last / 2
+    let room = max(0, box.height - 2 * dashFade * 0.6)
+    if last * spacing > room {
+        let half = room / 2 / spacing
+        middle = min(max(CGFloat(chosen), half), last - half)
+    }
+    return box.midY + (middle - CGFloat(i)) * spacing
+}
+
+/// A side column's dash: the chosen one longer and strong; fading out toward the box's ends, gone past them.
+func drawDash(at y: CGFloat, now: Bool, in box: NSRect) {
+    let edge = min(y - box.minY, box.maxY - y)
+    guard edge > 1 else { return }
+    let fade = min(1, edge / dashFade)
+    let width: CGFloat = now ? 20 : 10
+    let color = now ? strong : faint
+    color.withAlphaComponent(color.alphaComponent * fade).setFill()
+    NSBezierPath(roundedRect: NSRect(x: box.midX - width / 2, y: y - 1, width: width, height: 2), xRadius: 1, yRadius: 1).fill()
+}
 
 /// The mark for "this one" or "now", in the strong ink (as the day's noon line).
 func drawDiamond(at c: NSPoint, color: NSColor = strong) {
@@ -4098,20 +4129,13 @@ final class DesktopsView: DeskView {
 
     required init?(coder: NSCoder) { nil }
 
-    /// the dashes around the middle of the view, the first desktop highest
+    /// the dashes around the middle of the view, the first desktop highest (more than fit: around the one shown)
     private func centre(_ i: Int) -> CGFloat {
-        bounds.midY + (CGFloat(Desktops.shared.count - 1) / 2 - CGFloat(i)) * Self.spacing
+        dashCentre(i, count: Desktops.shared.count, chosen: Desktops.shared.current, in: bounds, spacing: Self.spacing)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let count = Desktops.shared.count
-        for i in 0..<count {
-            let now = i == Desktops.shared.current
-            let width: CGFloat = now ? 20 : 10
-            (now ? strong : faint).setFill()
-            NSBezierPath(roundedRect: NSRect(x: bounds.midX - width / 2, y: centre(i) - 1, width: width, height: 2),
-                         xRadius: 1, yRadius: 1).fill()
-        }
+        for i in 0..<Desktops.shared.count { drawDash(at: centre(i), now: i == Desktops.shared.current, in: bounds) }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -6191,33 +6215,30 @@ final class Desk: NSObject, NSApplicationDelegate {
         }
         // the wallpapers on the right edge, around its middle, as the desktops on the left (or the other way
         // round, ⌃⌥⇧← / ⌃⌥⇧→)
+        // four of the board's cells tall, however many wallpapers (those beyond fade out at its ends)
         let wallpapersWindow = DeskWindow(view: wallpapers) { l in
-            let height = WallpaperView.spacing * CGFloat(max(Wallpapers.all.count, 1) + 1)
             let x = WidgetSwap.sidesTraded ? l.leftX : l.rightX
-            return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
+            return NSRect(x: x - columnWidth / 2, y: l.sideBox.minY, width: columnWidth, height: l.sideBox.height)
         }
         wallpapersWindow.hint = {
             Hint(name: "Wallpapers", words: "A dash each, the longer one on the desk now. A click sets one; \(DeskKey.wallpaperBack.shortcut.text) \(DeskKey.wallpaperNext.shortcut.text) step through them.")
         }
         wallpapersWindow.hintRect = { [weak wallpapersWindow] in
-            let n = CGFloat(max(Wallpapers.all.count, 1)), b = wallpapersWindow?.contentView?.bounds ?? .zero
-            let h = WallpaperView.spacing * (n - 1) + 6
-            return NSRect(x: b.midX - 12, y: b.midY - h / 2, width: 24, height: h)
+            let b = wallpapersWindow?.contentView?.bounds ?? .zero
+            return NSRect(x: b.midX - 12, y: b.minY, width: 24, height: b.height)
         }
         pieces.append(wallpapersWindow)
-        // the desktops on the left edge, around its middle (room for eight)
+        // the desktops on the left edge, around its middle, as tall as the wallpapers
         let desktopsWindow = DeskWindow(view: DesktopsView()) { l in
-            let height = DesktopsView.spacing * 8
             let x = WidgetSwap.sidesTraded ? l.rightX : l.leftX
-            return NSRect(x: x - columnWidth / 2, y: l.area.midY - height / 2, width: columnWidth, height: height)
+            return NSRect(x: x - columnWidth / 2, y: l.sideBox.minY, width: columnWidth, height: l.sideBox.height)
         }
         desktopsWindow.hint = {
             Hint(name: "Desktops", words: "A dash each, each with its own windows. \(DeskKey.desktopUp.shortcut.text) \(DeskKey.desktopDown.shortcut.text) go there; \(DeskKey.carryUp.shortcut.text) \(DeskKey.carryDown.shortcut.text) take the window along.")
         }
         desktopsWindow.hintRect = { [weak desktopsWindow] in
-            let n = CGFloat(max(Desktops.shared.count, 1)), b = desktopsWindow?.contentView?.bounds ?? .zero
-            let h = DesktopsView.spacing * (n - 1) + 6
-            return NSRect(x: b.midX - 12, y: b.midY - h / 2, width: 24, height: h)
+            let b = desktopsWindow?.contentView?.bounds ?? .zero
+            return NSRect(x: b.midX - 12, y: b.minY, width: 24, height: b.height)
         }
         pieces.append(desktopsWindow)
         WidgetSwap.wallpapersWindows.append(wallpapersWindow)
