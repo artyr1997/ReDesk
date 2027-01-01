@@ -420,19 +420,11 @@ enum PlusGrid {
         set { UserDefaults.standard.set(newValue, forKey: "plusGridPlaces") }
     }
 
-    /// the top left cell of a block of `cells` whose middle is nearest a rect's middle, on the board
-    private static func nearest(_ r: NSRect, cells: (across: Int, down: Int), _ b: Board) -> (Int, Int) {
-        let top = b.row(b.down)
-        let col = Int(((r.midX - b.x0) / b.side - CGFloat(cells.across) / 2).rounded())
-        let row = Int(((top - r.midY) / b.side - CGFloat(cells.down) / 2).rounded())
-        return (min(max(col, 0), max(0, b.across - cells.across)), min(max(row, 0), max(0, b.down - cells.down)))
-    }
-
     /// A piece on the board: its own size, in the middle of its cells (where it was put, or those nearest
     /// where the desk puts it).
     static func place(_ key: String, natural: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) -> NSRect {
         let b = board(screen.frame)
-        let at = places[key].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } ?? nearest(natural, cells: cells, b)
+        let at = places[key].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } ?? nearestBlock(natural, cells: cells, b)
         let col = min(max(at.0, 0), max(0, b.across - cells.across)), row = min(max(at.1, 0), max(0, b.down - cells.down))
         let block = NSRect(x: b.column(col), y: b.row(b.down - row - cells.down),
                            width: CGFloat(cells.across) * b.side, height: CGFloat(cells.down) * b.side)
@@ -442,8 +434,10 @@ enum PlusGrid {
 
     /// A piece let go where it was dragged: kept on the cells nearest it.
     static func drop(_ key: String, at r: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) {
-        let at = nearest(r, cells: cells, board(screen.frame))
-        places[key] = [at.0, at.1]
+        pieceOverlay.hide()
+        // on its nearest free cells; with no room anywhere, where it was
+        guard let to = landing(key, at: r, cells: cells, on: screen) else { return }
+        places[key] = [to.col, to.row]
     }
 
     enum Side { case left, right, top, bottom }
@@ -511,29 +505,172 @@ enum PlusGrid {
     }
 }
 
-/// The windows on the plus board (⌃⌘=): not tiled, moved and resized by hand, and when let go their edges
-/// go to the board's nearest lines, as the desk's pieces do (the Re apps' windows on the main screen). While
-/// one is dragged, a frame shows where it will go.
+/// Where something will land on the plus board while it is dragged: its cells, filled faintly, square, no rim.
+final class CellOverlay {
+    private final class Fill: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            ink(0.16).setFill()
+            bounds.fill()
+        }
+    }
+
+    private let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+    private(set) var shown = false
+
+    init(level: NSWindow.Level) {
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = level
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.contentView = Fill()
+        window.alphaValue = 0
+    }
+
+    func show(_ r: NSRect) {
+        guard !shown || window.frame != r else { return }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.14
+            if shown { window.animator().setFrame(r, display: true) } else { window.setFrame(r, display: true) }
+            window.animator().alphaValue = 1
+        }
+        window.orderFrontRegardless()
+        shown = true
+    }
+
+    func hide() {
+        guard shown else { return }
+        shown = false
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; window.animator().alphaValue = 0 }
+    }
+}
+
+/// A block of the board's cells: its top left cell (columns from the left, rows from the top) and its size.
+struct CellBlock: Equatable {
+    var col: Int, row: Int, across: Int, down: Int
+    func overlaps(_ o: CellBlock) -> Bool {
+        col < o.col + o.across && o.col < col + across && row < o.row + o.down && o.row < row + down
+    }
+}
+
+extension PlusGrid.Board {
+    /// the block a rect's edges come nearest
+    func block(of r: NSRect) -> CellBlock {
+        let top = row(down)
+        let c0 = Int(((r.minX - x0) / side).rounded()), c1 = Int(((r.maxX - x0) / side).rounded())
+        let r0 = Int(((top - r.maxY) / side).rounded()), r1 = Int(((top - r.minY) / side).rounded())
+        return CellBlock(col: c0, row: r0, across: max(1, c1 - c0), down: max(1, r1 - r0))
+    }
+    func rect(of b: CellBlock) -> NSRect {
+        NSRect(x: column(b.col), y: row(down - b.row - b.down), width: CGFloat(b.across) * side, height: CGFloat(b.down) * side)
+    }
+    /// the columns and rows a block may take within `bounds` (what the screen leaves, for a window)
+    func span(within bounds: NSRect) -> (cols: ClosedRange<Int>, rows: ClosedRange<Int>) {
+        let top = row(down)
+        let c0 = Int(((bounds.minX - x0) / side - 0.01).rounded(.up)), c1 = Int(((bounds.maxX - x0) / side + 0.01).rounded(.down))
+        let r0 = Int(((top - bounds.maxY) / side - 0.01).rounded(.up)), r1 = Int(((top - bounds.minY) / side + 0.01).rounded(.down))
+        return (max(0, c0)...max(max(0, c0), min(across, c1)), max(0, r0)...max(max(0, r0), min(down, r1)))
+    }
+}
+
+extension PlusGrid {
+    /// What takes the board's cells now: the desk's pieces on it and the Re apps' windows, each with its
+    /// name (a piece's key) or its window, to leave one out.
+    static func taken(on screen: NSScreen, exceptPiece: String? = nil, exceptWindow: AXUIElement? = nil) -> [CellBlock] {
+        let b = board(screen.frame)
+        let pieces = NSApp.windows.compactMap { $0 as? DeskWindow }
+            .filter { $0.isVisible && $0.alphaValue > 0.01 && $0.gridKey != nil && $0.gridKey != exceptPiece && $0.onBoard }
+            .map { w -> CellBlock in
+                let at = nearestBlock(w.frame, cells: w.gridCells, b)
+                return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
+            }
+        let windows = WindowMagnet.windows()
+            .filter { w in exceptWindow.map { !CFEqual($0, w) } ?? true }
+            .compactMap { frame(of: $0).map { b.block(of: $0) } }
+        return pieces + windows
+    }
+
+    static func nearestBlock(_ r: NSRect, cells: (across: Int, down: Int), _ b: Board) -> (Int, Int) {
+        let top = b.row(b.down)
+        let col = Int(((r.midX - b.x0) / b.side - CGFloat(cells.across) / 2).rounded())
+        let row = Int(((top - r.midY) / b.side - CGFloat(cells.down) / 2).rounded())
+        return (min(max(col, 0), max(0, b.across - cells.across)), min(max(row, 0), max(0, b.down - cells.down)))
+    }
+
+    /// The block as wanted if its cells are free, else the nearest one of its size that is (within the
+    /// columns and rows given); none if there is no room for it anywhere.
+    static func free(_ want: CellBlock, among taken: [CellBlock], cols: ClosedRange<Int>, rows: ClosedRange<Int>) -> CellBlock? {
+        var best: (CellBlock, Int)?
+        guard cols.upperBound - want.across >= cols.lowerBound, rows.upperBound - want.down >= rows.lowerBound else { return nil }
+        for c in cols.lowerBound...(cols.upperBound - want.across) {
+            for r in rows.lowerBound...(rows.upperBound - want.down) {
+                let b = CellBlock(col: c, row: r, across: want.across, down: want.down)
+                guard !taken.contains(where: { $0.overlaps(b) }) else { continue }
+                let d = (c - want.col) * (c - want.col) + (r - want.row) * (r - want.row)
+                if best == nil || d < best!.1 { best = (b, d) }
+            }
+        }
+        return best?.0
+    }
+
+    /// while a piece is dragged: where it would land (its cells, free of the others')
+    static let pieceOverlay = CellOverlay(level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow))))
+
+    static func landing(_ key: String, at r: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) -> CellBlock? {
+        let b = board(screen.frame)
+        let at = nearestBlock(r, cells: cells, b)
+        let want = CellBlock(col: at.0, row: at.1, across: cells.across, down: cells.down)
+        return free(want, among: taken(on: screen, exceptPiece: key), cols: 0...b.across, rows: 0...b.down)
+    }
+
+    static func preview(_ key: String, at r: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) {
+        guard let to = landing(key, at: r, cells: cells, on: screen) else { return pieceOverlay.hide() }
+        pieceOverlay.show(board(screen.frame).rect(of: to))
+    }
+}
+
+/// The windows on the plus board (⌃⌘=): not tiled, put by hand, each on its own cells (none over another,
+/// nor over the desk's pieces): let go, a window's edges go to the board's nearest lines, or the nearest
+/// free cells of its size; while it is dragged they show, filled faintly. ⌘fn arrows resize it a cell at a
+/// time, ⌘⌥ arrows trade it with its neighbour that way, place and size (the Re apps' windows on the main
+/// screen).
 enum WindowMagnet {
     private static var timer: Timer?
     private static var pressed = false
     private static var before: [(window: AXUIElement, frame: NSRect)] = []
-    private static let overlay = DropOverlay()
+    private static let overlay = CellOverlay(level: .floating)
 
     static func apply() {
         timer?.invalidate()
         timer = nil
         overlay.hide()
-        guard PlusGrid.on, AXIsProcessTrusted() else { return }
-        // on it at once: each window to its nearest lines
-        for w in windows() { if let r = frame(of: w), let to = snapped(r), to != r { setFrame(of: w, to: to, exact: true) } }
+        guard PlusGrid.on, AXIsProcessTrusted(), let screen = NSScreen.screens.first else { return }
+        // on it at once: each window to its nearest free cells
+        let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+        var placed = NSApp.windows.compactMap { $0 as? DeskWindow }
+            .filter { $0.isVisible && $0.gridKey != nil && $0.onBoard }
+            .map { w -> CellBlock in
+                let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
+                return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
+            }
+        var moves: [(AXUIElement, NSRect, NSRect)] = []
+        for w in windows() {
+            guard let r = frame(of: w) else { continue }
+            let want = b.block(of: r)
+            let to = PlusGrid.free(want, among: placed, cols: span.cols, rows: span.rows) ?? want
+            placed.append(to)
+            let target = b.rect(of: to).integral
+            if target != r { moves.append((w, r, target)) }
+        }
+        glide(moves)
         let t = Timer(timeInterval: 0.05, repeats: true) { _ in tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
     /// the Re apps' windows on the main screen, in sight
-    private static func windows() -> [AXUIElement] {
+    static func windows() -> [AXUIElement] {
         guard let main = NSScreen.screens.first else { return [] }
         return NSWorkspace.shared.runningApplications
             .filter { tiledApps.contains($0.bundleIdentifier ?? "") && !$0.isHidden }
@@ -551,10 +688,15 @@ enum WindowMagnet {
             }
     }
 
-    /// a window's frame with its edges on the board's nearest lines, within what the screen leaves
-    private static func snapped(_ r: NSRect) -> NSRect? {
-        guard let main = NSScreen.screens.first else { return nil }
-        return PlusGrid.board(main.frame).snap(r, within: main.visibleFrame).integral
+    /// where a window at `r` lands: its nearest cells, or the nearest free ones of its size
+    private static func landing(_ w: AXUIElement, _ r: NSRect) -> NSRect? {
+        guard let screen = NSScreen.screens.first else { return nil }
+        let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+        var want = b.block(of: r)
+        want.across = min(want.across, span.cols.count - 1)
+        want.down = min(want.down, span.rows.count - 1)
+        guard let to = PlusGrid.free(want, among: PlusGrid.taken(on: screen, exceptWindow: w), cols: span.cols, rows: span.rows) else { return nil }
+        return b.rect(of: to).integral
     }
 
     private static func tick() {
@@ -567,7 +709,7 @@ enum WindowMagnet {
             }
             // the one being moved or resized: where it would land
             if let moving = before.first(where: { item in frame(of: item.window).map { !same($0, item.frame) } ?? false }),
-               let now = frame(of: moving.window), let to = snapped(now) {
+               let now = frame(of: moving.window), let to = landing(moving.window, now) {
                 overlay.show(to)
             }
         } else if pressed {
@@ -575,14 +717,84 @@ enum WindowMagnet {
             overlay.hide()
             let moved = before
             before = []
-            // a moment for the window to take its last place, then onto the lines
+            // a moment for the window to take its last place, then onto its cells (or back, with no room)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                 for item in moved {
-                    guard let now = frame(of: item.window), !same(now, item.frame), let to = snapped(now) else { continue }
-                    setFrame(of: item.window, to: to, exact: true)
+                    guard let now = frame(of: item.window), !same(now, item.frame) else { continue }
+                    let to = landing(item.window, now) ?? item.frame
+                    glide([(item.window, now, to)])
                 }
             }
         }
+    }
+
+    /// the window with the keyboard, among them
+    private static func focused() -> AXUIElement? {
+        var app: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &app) == .success,
+              let app else { return nil }
+        var win: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app as! AXUIElement, kAXFocusedWindowAttribute as CFString, &win) == .success,
+              let win else { return nil }
+        let w = win as! AXUIElement
+        return windows().first { CFEqual($0, w) }
+    }
+
+    /// ⌘fn arrows: the window's right edge (→ further, ← back) or its foot (↓ lower, ↑ higher) a cell, if
+    /// those cells are free and it keeps two each way
+    static func resize(_ direction: Tiler.Direction) {
+        guard let screen = NSScreen.screens.first, let w = focused(), let r = frame(of: w) else { return }
+        let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+        var to = b.block(of: r)
+        switch direction {
+        case .right: to.across += 1
+        case .left: to.across -= 1
+        case .down: to.down += 1
+        case .up: to.down -= 1
+        }
+        guard to.across >= 2, to.down >= 2, span.cols.contains(to.col + to.across), span.rows.contains(to.row + to.down),
+              !PlusGrid.taken(on: screen, exceptWindow: w).contains(where: { $0.overlaps(to) }) else { return }
+        glide([(w, r, b.rect(of: to).integral)])
+    }
+
+    /// ⌘⌥ arrows: the window and its nearest neighbour that way trade places and sizes
+    static func trade(_ direction: Tiler.Direction) {
+        guard let w = focused(), let r = frame(of: w) else { return }
+        let others = windows().filter { !CFEqual($0, w) }.compactMap { o in frame(of: o).map { (o, $0) } }
+        let score = { (o: NSRect) -> CGFloat? in
+            let dx = o.midX - r.midX, dy = o.midY - r.midY
+            switch direction {
+            case .right: return dx > 1 ? dx + 2 * abs(dy) : nil
+            case .left: return dx < -1 ? -dx + 2 * abs(dy) : nil
+            case .up: return dy > 1 ? dy + 2 * abs(dx) : nil
+            case .down: return dy < -1 ? -dy + 2 * abs(dx) : nil
+            }
+        }
+        guard let (o, or) = others.compactMap({ item in score(item.1).map { (item, $0) } }).min(by: { $0.1 < $1.1 })?.0 else { return }
+        glide([(w, r, or), (o, or, r)])
+    }
+
+    private static var gliding: Timer?
+
+    /// the windows to their places, quick at first and settling softly
+    private static func glide(_ moves: [(AXUIElement, NSRect, NSRect)]) {
+        gliding?.invalidate()
+        guard !moves.isEmpty else { return }
+        let finish = { for (w, _, to) in moves { setFrame(of: w, to: to, exact: true) } }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return finish() }
+        let begin = CACurrentMediaTime(), duration = 0.24
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
+            let p = min((CACurrentMediaTime() - begin) / duration, 1)
+            guard p < 1 else { timer.invalidate(); gliding = nil; return finish() }
+            let e = CGFloat(1 - pow(1 - p, 4))
+            for (w, f, to) in moves {
+                setFrame(of: w, to: NSRect(x: f.minX + (to.minX - f.minX) * e, y: f.minY + (to.minY - f.minY) * e,
+                                           width: f.width + (to.width - f.width) * e, height: f.height + (to.height - f.height) * e),
+                         size: f.size != to.size)
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        gliding = t
     }
 
     private static func same(_ a: NSRect, _ b: NSRect) -> Bool {

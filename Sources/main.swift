@@ -1552,14 +1552,14 @@ enum DeskKey: String, CaseIterable {
         case .focusRight: Tiler.shared.focus(.right)
         case .focusUp: Tiler.shared.focus(.up)
         case .focusDown: Tiler.shared.focus(.down)
-        case .tradeLeft: Tiler.shared.move(.left)
-        case .tradeRight: Tiler.shared.move(.right)
-        case .tradeUp: Tiler.shared.move(.up)
-        case .tradeDown: Tiler.shared.move(.down)
-        case .resizeLeft: Tiler.shared.resize(.left)
-        case .resizeRight: Tiler.shared.resize(.right)
-        case .resizeUp: Tiler.shared.resize(.up)
-        case .resizeDown: Tiler.shared.resize(.down)
+        case .tradeLeft: if PlusGrid.on { WindowMagnet.trade(.left) } else { Tiler.shared.move(.left) }
+        case .tradeRight: if PlusGrid.on { WindowMagnet.trade(.right) } else { Tiler.shared.move(.right) }
+        case .tradeUp: if PlusGrid.on { WindowMagnet.trade(.up) } else { Tiler.shared.move(.up) }
+        case .tradeDown: if PlusGrid.on { WindowMagnet.trade(.down) } else { Tiler.shared.move(.down) }
+        case .resizeLeft: if PlusGrid.on { WindowMagnet.resize(.left) } else { Tiler.shared.resize(.left) }
+        case .resizeRight: if PlusGrid.on { WindowMagnet.resize(.right) } else { Tiler.shared.resize(.right) }
+        case .resizeUp: if PlusGrid.on { WindowMagnet.resize(.up) } else { Tiler.shared.resize(.up) }
+        case .resizeDown: if PlusGrid.on { WindowMagnet.resize(.down) } else { Tiler.shared.resize(.down) }
         case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9:
             // in the order of the arrangements' list, tiling on
             let all: [DeskKey] = [.arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9]
@@ -4470,7 +4470,10 @@ final class DeskWindow: NSWindow {
                 dragging = true
                 NSCursor.closedHand.push()
             }
-            if dragging { setFrameOrigin(NSPoint(x: p.origin.x + m.x - p.at.x, y: p.origin.y + m.y - p.at.y)) }
+            if dragging {
+                setFrameOrigin(NSPoint(x: p.origin.x + m.x - p.at.x, y: p.origin.y + m.y - p.at.y))
+                if let key = gridKey, let screen = NSScreen.screens.first { PlusGrid.preview(key, at: frame, cells: gridCells, on: screen) }
+            }
         case .leftMouseUp:
             guard let p = press else { return }
             press = nil
