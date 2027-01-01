@@ -34,10 +34,10 @@ enum PlusMarks {
         if !watching {
             watching = true
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-                if on { apply() }
+                if on || PlusGrid.on { apply() }
             }
         }
-        guard on else { return }
+        guard on || PlusGrid.on else { return }
         layers = NSScreen.screens.map { screen in
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isOpaque = false
@@ -70,7 +70,7 @@ enum PlusMarks {
     /// to another desktop: the marks fade away while the windows slide, and come back with them in their places
     private static var paused = 0
     static func pause(for seconds: Double) {
-        guard on else { return }
+        guard on || PlusGrid.on else { return }
         paused += 1
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.12
@@ -242,29 +242,31 @@ final class PlusView: NSView {
     }
 }
 
-/// The plus grid (⌃⌘=, Settings › Plus grid): over the wallpaper, under the windows and the desk's corners, a
-/// + every 8 points across every screen, faint, as a layout grid in a design tool: the measure the buttons,
-/// the windows and the gaps between them keep to. Centred on each screen, so both sides end alike. No click
-/// reaches it; turned on or off, it fades.
+/// The plus grid (⌃⌘=, Settings › Plus grid): to see the measure the desk keeps. A + at every corner of the
+/// desk's pieces (the corner words, the dashes, the day, the time, the wave…, where their hints frame them),
+/// the Re apps' windows' corners marked too (as Plus marks does), and behind them all, faint, the same +
+/// over the whole screen at one distance: the one from the screen's edges to the top left piece's corner
+/// (a share of it when that is far), so the grid runs through that corner and both edges, and the rest can
+/// be seen against it. The pluses as large as the windows' corner marks. Over the wallpaper, under the
+/// pieces and every window; no click reaches it; turned on or off, it fades.
 enum PlusGrid {
     private static let key = "plusGrid"
-    /// from one + to the next
-    static let step: CGFloat = 8
-    /// each arm of a +, from its middle, and its line
-    static let arm: CGFloat = 2
-    static let line: CGFloat = 1
-    static let ink = NSColor(white: 1, alpha: 0.09)
+    /// the grid's distance is never more than this (the corner's distance cut into as many parts as that takes)
+    static let most: CGFloat = 56
 
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set {
             UserDefaults.standard.set(newValue, forKey: key)
             apply(fade: true)
+            // the windows' corners with it
+            PlusMarks.apply()
         }
     }
 
     private static var layers: [NSWindow] = []
     private static var watching = false
+    private static var timer: Timer?
 
     /// on or off, as kept; again when the screens change
     static func apply(fade: Bool = false) {
@@ -274,6 +276,8 @@ enum PlusGrid {
                 apply()
             }
         }
+        timer?.invalidate()
+        timer = nil
         let old = layers
         layers = []
         let duration = fade && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.3 : 0
@@ -288,9 +292,8 @@ enum PlusGrid {
             window.backgroundColor = .clear
             window.hasShadow = false
             window.ignoresMouseEvents = true
-            // over the wallpaper, its blur and noise (the desktop's level and a few above), under the desk's
-            // corners and pieces (the icons' level) and every window
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 4)
+            // over the wallpaper, under the desk's pieces (just above the icons) and every window
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)))
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
             window.isReleasedWhenClosed = false
             window.contentView = GridView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -299,35 +302,85 @@ enum PlusGrid {
             window.orderFrontRegardless()
             return window
         }
+        refresh()
         if duration > 0 {
             NSAnimationContext.runAnimationGroup { c in
                 c.duration = duration
                 layers.forEach { $0.animator().alphaValue = 1 }
             }
         }
+        // the pieces move now and then (a column moved, a piece shown or hidden): looked at twice a second
+        let t = Timer(timeInterval: 0.5, repeats: true) { _ in refresh() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// each piece of the desk as it stands now, where it is drawn (its hint's frame), on the screen
+    private static func pieces() -> [NSRect] {
+        NSApp.windows.compactMap { $0 as? DeskWindow }
+            .filter { $0.isVisible && $0.alphaValue > 0.01 }
+            .compactMap { w in
+                let inside = w.hintRect?() ?? w.contentView?.bounds ?? .zero
+                guard inside.width > 1, inside.height > 1 else { return nil }
+                return inside.offsetBy(dx: w.frame.minX, dy: w.frame.minY).integral
+            }
+    }
+
+    private static func refresh() {
+        let all = pieces()
+        for layer in layers {
+            guard let view = layer.contentView as? GridView else { continue }
+            let screen = layer.frame
+            let mine = all.filter { screen.intersects($0) }.map { $0.offsetBy(dx: -screen.minX, dy: -screen.minY) }
+            if mine != view.pieces { view.pieces = mine }
+        }
     }
 
     private final class GridView: NSView {
+        var pieces: [NSRect] = [] { didSet { needsDisplay = true } }
+
         override func draw(_ dirtyRect: NSRect) {
-            let step = PlusGrid.step, arm = PlusGrid.arm
-            // a + on the middle of the screen, and every step from it
-            let x0 = bounds.midX.truncatingRemainder(dividingBy: step), y0 = bounds.midY.truncatingRemainder(dividingBy: step)
-            let path = NSBezierPath()
-            var x = x0 + ((dirtyRect.minX - x0) / step).rounded(.down) * step
-            while x <= dirtyRect.maxX + arm {
-                var y = y0 + ((dirtyRect.minY - y0) / step).rounded(.down) * step
-                while y <= dirtyRect.maxY + arm {
-                    path.move(to: NSPoint(x: x - arm, y: y))
-                    path.line(to: NSPoint(x: x + arm, y: y))
-                    path.move(to: NSPoint(x: x, y: y - arm))
-                    path.line(to: NSPoint(x: x, y: y + arm))
-                    y += step
-                }
-                x += step
+            let arm = PlusMarks.arm
+            let corners = pieces.flatMap { r in
+                [NSPoint(x: r.minX, y: r.minY), NSPoint(x: r.maxX, y: r.minY), NSPoint(x: r.minX, y: r.maxY), NSPoint(x: r.maxX, y: r.maxY)]
             }
-            path.lineWidth = PlusGrid.line
-            PlusGrid.ink.setStroke()
-            path.stroke()
+            // the top left piece's top left corner: the grid runs through it and the screen's edges
+            let anchor = corners.min { ($0.x - bounds.minX) + (bounds.maxY - $0.y) < ($1.x - bounds.minX) + (bounds.maxY - $1.y) }
+                ?? NSPoint(x: bounds.minX + 48, y: bounds.maxY - 48)
+            func step(_ d: CGFloat) -> CGFloat {
+                let d = max(d, 16)
+                return d / (d / PlusGrid.most).rounded(.up)
+            }
+            let sx = step(anchor.x - bounds.minX), sy = step(bounds.maxY - anchor.y)
+            let x0 = anchor.x.truncatingRemainder(dividingBy: sx), y0 = anchor.y - ((anchor.y - bounds.minY) / sy).rounded(.down) * sy
+
+            func plus(_ path: NSBezierPath, _ p: NSPoint) {
+                // on the pixel grid, so the line is sharp (as the windows' marks)
+                let x = p.x.rounded() + 0.25, y = p.y.rounded() - 0.25
+                path.move(to: NSPoint(x: x - arm, y: y)); path.line(to: NSPoint(x: x + arm, y: y))
+                path.move(to: NSPoint(x: x, y: y - arm)); path.line(to: NSPoint(x: x, y: y + arm))
+            }
+            // the grid, faint; none where a piece's own + stands
+            let grid = NSBezierPath()
+            var x = x0
+            while x <= bounds.maxX + 0.5 {
+                var y = y0
+                while y <= bounds.maxY + 0.5 {
+                    let p = NSPoint(x: x, y: y)
+                    if !corners.contains(where: { abs($0.x - p.x) < arm * 1.5 && abs($0.y - p.y) < arm * 1.5 }) { plus(grid, p) }
+                    y += sy
+                }
+                x += sx
+            }
+            grid.lineWidth = PlusMarks.line
+            ink(0.16).setStroke()
+            grid.stroke()
+            // the pieces' corners, as strong as the windows' marks
+            let marks = NSBezierPath()
+            for p in corners { plus(marks, p) }
+            marks.lineWidth = PlusMarks.line
+            ink(0.45).setStroke()
+            marks.stroke()
         }
     }
 }
