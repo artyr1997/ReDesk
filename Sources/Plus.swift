@@ -251,8 +251,6 @@ final class PlusView: NSView {
 /// pieces and every window; no click reaches it; turned on or off, it fades.
 enum PlusGrid {
     private static let key = "plusGrid"
-    /// the grid's distance is never more than this (the corner's distance cut into as many parts as that takes)
-    static let most: CGFloat = 100
 
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
@@ -339,41 +337,47 @@ enum PlusGrid {
     private final class GridView: NSView {
         var pieces: [NSRect] = [] { didSet { needsDisplay = true } }
 
-        /// One board of pluses in square cells, of the desk's own measure: the distance from the screen's edge
-        /// to the side columns (5% of the width: the corner words and the side dashes stand on the first line,
-        /// the windows begin on the second, the columns on the far side end it), the same down, from the top
-        /// words' line (the windows' top). What hangs on the desk hangs on its pluses. None under a piece's
-        /// letters or dashes.
+        /// One board of pluses in square cells, as large as the screen makes them: as many whole cells across
+        /// and down as fit it best (each between about 60 and 110 points), so the board runs through all four
+        /// edges (what little is left over shared out at both sides alike) and is the same on every side.
+        /// None under a piece's letters or dashes.
         override func draw(_ dirtyRect: NSRect) {
             let arm = PlusMarks.arm
-            let l = Layout(area: bounds)
-            func step(_ d: CGFloat) -> CGFloat {
-                let d = max(d, 24)
-                return d / (d / PlusGrid.most).rounded(.up)
-            }
-            // square: the across distance both ways (the words' line down from the top still on a line)
-            let sx = step(l.leftX - bounds.minX), sy = sx
-            // through the left column and the top words' line (and so the edges, as far from them as a step)
-            let x0 = l.leftX - ((l.leftX - bounds.minX) / sx).rounded(.down) * sx
-            let y0 = l.topWord - ((l.topWord - bounds.minY) / sy).rounded(.down) * sy
+            let (s, across, down) = PlusGrid.cells(bounds.size)
+            // the same room left at the left and the right, at the top and the bottom
+            let x0 = bounds.minX + (bounds.width - CGFloat(across) * s) / 2
+            let y0 = bounds.minY + (bounds.height - CGFloat(down) * s) / 2
             let path = NSBezierPath()
-            var x = x0
-            while x <= bounds.maxX + 0.5 {
-                var y = y0
-                while y <= bounds.maxY + 0.5 {
+            for i in 0...across {
+                for j in 0...down {
+                    let x = x0 + CGFloat(i) * s, y = y0 + CGFloat(j) * s
                     if !pieces.contains(where: { $0.insetBy(dx: -2, dy: 2).contains(NSPoint(x: x, y: y)) }) {
                         // on the pixel grid, so the line is sharp (as the windows' marks)
                         let px = x.rounded() + 0.25, py = y.rounded() - 0.25
                         path.move(to: NSPoint(x: px - arm, y: py)); path.line(to: NSPoint(x: px + arm, y: py))
                         path.move(to: NSPoint(x: px, y: py - arm)); path.line(to: NSPoint(x: px, y: py + arm))
                     }
-                    y += sy
                 }
-                x += sx
             }
             path.lineWidth = PlusMarks.line
             ink(0.2).setStroke()
             path.stroke()
         }
+    }
+
+    /// The cells for a screen: their side, and how many across and down. Whole cells across the width, as
+    /// many down as come nearest the height; of those the count that leaves least over
+    /// down (a cell nearer 85 points when two leave about as little).
+    static func cells(_ size: NSSize) -> (side: CGFloat, across: Int, down: Int) {
+        var best: (side: CGFloat, across: Int, down: Int, score: CGFloat)?
+        for across in 4...60 {
+            let side = size.width / CGFloat(across)
+            guard side >= 60, side <= 110 else { continue }
+            let down = max(1, Int((size.height / side).rounded()))
+            let score = abs(size.height - CGFloat(down) * side) + abs(side - 85) * 0.02
+            if best == nil || score < best!.score { best = (side, across, down, score) }
+        }
+        guard let b = best else { return (size.width / 16, 16, max(1, Int(size.height / (size.width / 16)))) }
+        return (b.side, b.across, b.down)
     }
 }
