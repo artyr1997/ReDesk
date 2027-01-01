@@ -339,12 +339,11 @@ enum PlusGrid {
     private final class GridView: NSView {
         var pieces: [NSRect] = [] { didSet { needsDisplay = true } }
 
-        /// One board of pluses, all the same distance apart, made of the desk's own measures: across, the
-        /// distance from the screen's edge to the side columns (5% of the width: the corner words and the side
-        /// dashes stand on the first line, the windows begin on the second, the columns on the far side end
-        /// it); down, the one from the top to the words' line (the windows' top and foot on it). So the board
-        /// runs through the edges, the columns, the words' lines and the windows' edges, and is even between
-        /// them: what hangs on the desk hangs on its pluses. None under a piece's letters or dashes.
+        /// One board of pluses in square cells, of the desk's own measure: the distance from the screen's edge
+        /// to the side columns (5% of the width: the corner words and the side dashes stand on the first line,
+        /// the windows begin on the second, the columns on the far side end it), the same down, from the top
+        /// words' line (the windows' top). What hangs on the desk hangs on its pluses. None under a piece's
+        /// letters or dashes.
         override func draw(_ dirtyRect: NSRect) {
             let arm = PlusMarks.arm
             let l = Layout(area: bounds)
@@ -352,7 +351,8 @@ enum PlusGrid {
                 let d = max(d, 24)
                 return d / (d / PlusGrid.most).rounded(.up)
             }
-            let sx = step(l.leftX - bounds.minX), sy = step(bounds.maxY - l.topWord)
+            // square: the across distance both ways (the words' line down from the top still on a line)
+            let sx = step(l.leftX - bounds.minX), sy = sx
             // through the left column and the top words' line (and so the edges, as far from them as a step)
             let x0 = l.leftX - ((l.leftX - bounds.minX) / sx).rounded(.down) * sx
             let y0 = l.topWord - ((l.topWord - bounds.minY) / sy).rounded(.down) * sy
