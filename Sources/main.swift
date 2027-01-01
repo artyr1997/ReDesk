@@ -2139,6 +2139,9 @@ final class Tiler {
     private let smallest: CGFloat = 240
     private let overlay = DropOverlay()
     private let mark = DropOverlay()
+    /// the handles over the gaps between the windows, and the gap being dragged
+    private var gapHandles: [GapHandle] = []
+    private var gapDrag: Gap?
 
     private struct Move { let window: TiledWindow; let from: NSRect; let to: NSRect }
 
@@ -2330,6 +2333,7 @@ final class Tiler {
         timer?.invalidate()
         timer = nil
         overlay.hide()
+        gapHandles.forEach { $0.hide() }
         GlassBackdrop.shared.hide()
         otherGlass.values.forEach { $0.hide() }
         // no longer tiled: every window round again, on every screen
@@ -2340,6 +2344,9 @@ final class Tiler {
     private func tick() {
         guard AXIsProcessTrusted() else { return }
         ticks += 1
+        // a gap handle being dragged moves the windows itself: not taken for a window dragged or resized
+        if gapDrag != nil { pressed = false; return }
+        if ticks % 10 == 5 { showGaps() }
         if NSEvent.pressedMouseButtons & 1 != 0 {
             pressed = true
             dragging()
@@ -2729,7 +2736,9 @@ final class Tiler {
     private func animate(_ moves: [Move]) {
         animation?.invalidate()
         animation = nil
+        if gapDrag == nil { gapHandles.forEach { $0.hide() } }
         let finish = {
+            defer { self.showGaps() }
             for move in moves {
                 setFrame(of: move.window.element, to: move.to, exact: true)
                 self.settled[move.window] = frame(of: move.window.element) ?? move.to
@@ -2945,6 +2954,198 @@ final class Tiler {
         order.insert(window, at: 0)
         order = anchored(order)
         retile()
+    }
+
+    // ── the gaps between the tiled windows: a handle in each, dragged to move the cut ──
+
+    /// A cut between two neighbouring parts: the part's path, whether they stand side by side, the pieces
+    /// of that part and which two (`at`, `at + 1`) the gap is between.
+    struct Gap { let path: String; let across: Bool; let rects: [NSRect]; let at: Int; let whole: NSRect }
+
+    /// The gaps between the windows now in their places (none while Flush: they touch, as one window).
+    private func gaps() -> [Gap] {
+        guard on, !flush, !arrangement.stacks, order.count > 1, let area = tilingArea() else { return [] }
+        let mine = shares[sharesKey] ?? [:]
+        var out: [Gap] = []
+        func walk(_ cut: Cut, _ r: NSRect, _ path: String) {
+            guard case .parts(let across, let parts, let given) = cut else { return }
+            let rects = pieces(r, across: across, mine[path].flatMap { $0.count == given.count ? $0 : nil } ?? given)
+            for i in 0 ..< parts.count - 1 { out.append(Gap(path: path, across: across, rects: rects, at: i, whole: r)) }
+            for i in parts.indices { walk(parts[i], rects[i], path + "/\(i)") }
+        }
+        walk(arrangement.cut(count: order.count), area, "")
+        return out
+    }
+
+    /// Whether the handles stand over the gaps now: an Re app (or the desk) in front, so they don't catch the
+    /// mouse over another app's window.
+    private var gapsWanted: Bool {
+        guard on, !flush, !arrangement.stacks, animation == nil, AXIsProcessTrusted() else { return false }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        return tiledApps.contains(front) || front == Bundle.main.bundleIdentifier
+    }
+
+    /// The handles laid over the gaps as the windows now stand, or put away.
+    func showGaps() {
+        let list = gapsWanted ? gaps() : []
+        while gapHandles.count < list.count { gapHandles.append(GapHandle()) }
+        for (i, handle) in gapHandles.enumerated() {
+            guard i < list.count else { handle.hide(); continue }
+            let gap = list[i]
+            handle.index = i
+            handle.show(over: gapFrame(gap), across: gap.across)
+        }
+    }
+
+    /// The room a gap's handle catches the mouse in: wider than the gap, along all of it.
+    private func gapFrame(_ gap: Gap) -> NSRect {
+        let a = gap.rects[gap.at], b = gap.rects[gap.at + 1], reach = GapHandle.reach
+        if gap.across {
+            let mid = (a.maxX + b.minX) / 2
+            return NSRect(x: mid - reach / 2, y: gap.whole.minY, width: reach, height: gap.whole.height)
+        }
+        let mid = (a.minY + b.maxY) / 2
+        return NSRect(x: gap.whole.minX, y: mid - reach / 2, width: gap.whole.width, height: reach)
+    }
+
+    /// A handle taken with the mouse: which gap it is, kept until let go.
+    func gapPressed(_ index: Int) {
+        let list = gaps()
+        guard index < list.count else { return }
+        gapDrag = list[index]
+    }
+
+    /// The mouse at `point` (screen): the cut moves there, the two parts one bigger and the other smaller
+    /// (none under `smallest`); the windows follow at once, without gliding.
+    func gapDragged(to point: NSPoint) {
+        guard let gap = gapDrag, slots.count == order.count else { return }
+        let a = gap.rects[gap.at]
+        var sizes = gap.rects.map { gap.across ? $0.width : $0.height }
+        let both = sizes[gap.at] + sizes[gap.at + 1]
+        guard both >= smallest * 2 else { return }
+        let wanted = gap.across ? point.x - tileGap / 2 - a.minX : a.maxY - (point.y + tileGap / 2)
+        let size = min(max(wanted, smallest), both - smallest)
+        sizes[gap.at] = size
+        sizes[gap.at + 1] = both - size
+        var mine = shares[sharesKey] ?? [:]
+        mine[gap.path] = sizes
+        shares[sharesKey] = mine
+        let was = slots
+        slots = places()
+        for (i, window) in order.enumerated() where slots[i] != was[i] {
+            setFrame(of: window.element, to: slots[i], exact: true)
+            settled[window] = frame(of: window.element) ?? slots[i]
+        }
+        showGaps()
+    }
+
+    /// Let go: the windows stay as they are now.
+    func gapReleased() {
+        gapDrag = nil
+        showGaps()
+    }
+}
+
+/// One gap's handle: a narrow window over the gap between two tiled windows, much wider than the gap, so it
+/// is easy to catch. Over it a short line shows (as the line between an Re app's list and what it shows), and
+/// dragging it moves the cut: one window grows, its neighbour shrinks. Clicks on it leave the app in front.
+final class GapHandle {
+    /// how wide the room is that catches the mouse
+    static let reach: CGFloat = 24
+    /// how long the line is
+    static let length: CGFloat = 128
+    var index = 0
+
+    private final class Panel: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    private final class Line: NSView {
+        weak var owner: GapHandle?
+        var across = true { didSet { if across != oldValue { needsDisplay = true; window?.invalidateCursorRects(for: self) } } }
+        var over = false { didSet { if over != oldValue { needsDisplay = true } } }
+        var held = false { didSet { if held != oldValue { needsDisplay = true } } }
+        private var tracking: NSTrackingArea?
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        private var cursor: NSCursor { across ? .resizeLeftRight : .resizeUpDown }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking { removeTrackingArea(tracking) }
+            let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+                                   owner: self, userInfo: nil)
+            addTrackingArea(t)
+            tracking = t
+        }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: cursor) }
+        override func cursorUpdate(with event: NSEvent) { cursor.set() }
+        override func mouseEntered(with event: NSEvent) { over = true; cursor.set() }
+        override func mouseMoved(with event: NSEvent) { cursor.set() }
+        override func mouseExited(with event: NSEvent) { over = false }
+
+        override func mouseDown(with event: NSEvent) {
+            held = true
+            cursor.set()
+            guard let owner else { return }
+            Tiler.shared.gapPressed(owner.index)
+        }
+        override func mouseDragged(with event: NSEvent) {
+            cursor.set()
+            Tiler.shared.gapDragged(to: NSEvent.mouseLocation)
+        }
+        override func mouseUp(with event: NSEvent) {
+            held = false
+            over = bounds.contains(convert(event.locationInWindow, from: nil))
+            Tiler.shared.gapReleased()
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard over || held else { return }
+            NSColor(white: 1, alpha: held ? 0.6 : 0.35).setFill()
+            let length = min(GapHandle.length, (across ? bounds.height : bounds.width) - 40)
+            guard length > 0 else { return }
+            let r = across
+                ? NSRect(x: bounds.midX - 1, y: bounds.midY - length / 2, width: 2, height: length)
+                : NSRect(x: bounds.midX - length / 2, y: bounds.midY - 1, width: length, height: 2)
+            NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
+        }
+    }
+
+    private let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let line = Line()
+    private(set) var shown = false
+
+    init() {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isFloatingPanel = false
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        // over the tiled windows, which it stands between (its edges reach a little over theirs)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.normalWindow)) + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        panel.acceptsMouseMovedEvents = true
+        line.owner = self
+        panel.contentView = line
+    }
+
+    func show(over r: NSRect, across: Bool) {
+        line.across = across
+        if panel.frame != r { panel.setFrame(r, display: true) }
+        if !shown { panel.orderFrontRegardless() }
+        shown = true
+    }
+
+    func hide() {
+        guard shown else { return }
+        panel.orderOut(nil)
+        line.over = false
+        line.held = false
+        shown = false
     }
 }
 
