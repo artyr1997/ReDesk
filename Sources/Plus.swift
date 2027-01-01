@@ -338,7 +338,7 @@ enum PlusGrid {
         var pieces: [NSRect] = [] { didSet { needsDisplay = true } }
 
         /// One board of pluses in square cells, as large as the screen makes them: as many whole cells across
-        /// and down as fit it best (each between about 60 and 110 points), so the board runs through all four
+        /// and down as fit it best (each between about 30 and 55 points), so the board runs through all four
         /// edges (what little is left over shared out at both sides alike) and is the same on every side.
         /// None under a piece's letters or dashes.
         override func draw(_ dirtyRect: NSRect) {
@@ -378,6 +378,7 @@ enum PlusGrid {
             if best == nil || score < best!.score { best = (side, across, down, score) }
         }
         guard let b = best else { return (size.width / 16, 16, max(1, Int(size.height / (size.width / 16)))) }
-        return (b.side, b.across, b.down)
+        // each cut in four: half as far between the pluses, the board as even
+        return (b.side / 2, b.across * 2, b.down * 2)
     }
 }
