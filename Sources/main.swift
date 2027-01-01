@@ -351,10 +351,17 @@ struct Layout {
     var bottomWord: CGFloat { area.minY + area.height * SideMargin.down.share(for: area) }
     /// the dots on the left and the battery on the right share this length, around the middle
     var sideLength: CGFloat { area.height * 0.22 }
-    /// the day line: halfway between the two topmost lines of the plus board (Plus.swift)
-    var dayLine: CGFloat { let b = PlusGrid.board(area); return b.row(b.down) - b.side / 2 }
-    /// the wave: halfway between the board's two lowest lines
-    var waveLine: CGFloat { let b = PlusGrid.board(area); return b.row(0) + b.side / 2 }
+    /// the day line: halfway between the top of the screen and the tops of FILE and SURF (the windows' top);
+    /// on the plus board (Plus.swift), halfway between its two topmost lines
+    var dayLine: CGFloat {
+        guard PlusGrid.on else { return (topWord + area.maxY) / 2 }
+        let b = PlusGrid.board(area); return b.row(b.down) - b.side / 2
+    }
+    /// the wave: halfway between the bottom of the screen and the feet of TERM and NOTE; on the board, between its two lowest lines
+    var waveLine: CGFloat {
+        guard PlusGrid.on else { return (bottomWord + area.minY) / 2 }
+        let b = PlusGrid.board(area); return b.row(0) + b.side / 2
+    }
     /// the side dashes (desktops, wallpapers): four of the board's cells tall, around the middle, on its lines
     var sideBox: (minY: CGFloat, height: CGFloat) {
         let b = PlusGrid.board(area)
@@ -1788,7 +1795,12 @@ enum CommandKeys {
 
 let tiledApps: Set<String> = Set(corners.map(\.bundle))
 /// between the windows: none while Flush (they make one window), else 10
-var tileGap: CGFloat { Tiler.shared.flush ? 0 : edgeGap }
+var tileGap: CGFloat {
+    if Tiler.shared.flush { return 0 }
+    // on the plus board: a cell of it between the windows
+    if PlusGrid.on, let screen = NSScreen.screens.first { return PlusGrid.board(screen.frame).side }
+    return edgeGap
+}
 /// from the screen's edges in Almost Full
 let edgeGap: CGFloat = 10
 
@@ -2209,8 +2221,7 @@ final class Tiler {
         let layout = Layout(area: visible)
         let almost = NSRect(x: layout.area.minX + edgeGap, y: layout.area.minY + edgeGap,
                             width: layout.area.width - edgeGap * 2, height: layout.area.height - edgeGap)
-        let r = almostFull ? almost : Layout(area: screen.frame).tiles
-        return PlusGrid.board(screen.frame).snap(r, within: layout.area)
+        return almostFull ? almost : Layout(area: screen.frame).tiles
     }
 
     /// each other screen's windows and their places there
@@ -2579,14 +2590,19 @@ final class Tiler {
         // Almost Full: right under the top (the menu bar, or the apps' strip where it hides), `tileGap` from the other edges
         let almost = NSRect(x: layout.area.minX + edgeGap, y: layout.area.minY + edgeGap,
                             width: layout.area.width - edgeGap * 2, height: layout.area.height - edgeGap)
-        // the edges on the plus board's lines (Plus.swift), within what the screen leaves
         let r = almostFull ? almost : Layout(area: screen.frame).tiles
-        return PlusGrid.board(screen.frame).snap(r, within: layout.area)
+        // on the plus board (Plus.swift): the room as set there, its edges on the board's lines
+        guard PlusGrid.on else { return r }
+        return PlusGrid.area(default: r, on: screen)
     }
 
     private func places() -> [NSRect] {
         guard let area = tilingArea() else { return [] }
-        return arrangement.frames(count: order.count, in: area, shares: shares[sharesKey] ?? [:]).map(\.integral)
+        let frames = arrangement.frames(count: order.count, in: area, shares: shares[sharesKey] ?? [:])
+        // on the plus board each edge on its nearest line: a cell between neighbours, as the gap is
+        guard PlusGrid.on, !arrangement.stacks, let screen = NSScreen.screens.first else { return frames.map(\.integral) }
+        let board = PlusGrid.board(screen.frame)
+        return frames.map { board.snap($0, within: area).integral }
     }
 
     /// A window being resized: the others follow at once.
@@ -2608,7 +2624,8 @@ final class Tiler {
         // no waiting for a glide to end: the places are where the windows are going, and a new glide starts
         // from wherever they are
         guard on, !arrangement.stacks, AXIsProcessTrusted() else { return }
-        let step: CGFloat = direction == .right || direction == .up ? 80 : -80
+        let unit: CGFloat = PlusGrid.on ? (NSScreen.screens.first.map { PlusGrid.board($0.frame).side } ?? 80) : 80
+        let step: CGFloat = direction == .right || direction == .up ? unit : -unit
         /// the place pulled by a step: its right (lower) border, else its left (upper)
         func pulled(_ slot: NSRect) -> (NSRect, NSRect) {
             var first = slot, second = slot
@@ -2686,7 +2703,17 @@ final class Tiler {
         var changed = false
         for edge in edges where abs(edge.pulled) > 1 {
             guard let cut = around.first(where: { $0.across == edge.across && (edge.after ? $0.at < $0.rects.count - 1 : $0.at > 0) })
-            else { continue }
+            else {
+                // an outer edge, on the plus board: the windows' room reaches where it was pulled to (any line of
+                // the board, as far as the screen's edge)
+                if PlusGrid.on, key == sharesKey, let screen = NSScreen.screens.first, let area = tilingArea() {
+                    let to = [now.minX, now.maxX, now.maxY, now.minY][edges.firstIndex { $0.across == edge.across && $0.after == edge.after } ?? 0]
+                    if PlusGrid.pullArea(edge.across ? (edge.after ? .right : .left) : (edge.after ? .bottom : .top), to: to, from: area, on: screen) {
+                        changed = true
+                    }
+                }
+                continue
+            }
             let length: (NSRect) -> CGFloat = { edge.across ? $0.width : $0.height }
             var sizes = cut.rects.map(length)
             let j = edge.after ? cut.at + 1 : cut.at - 1
@@ -4368,6 +4395,12 @@ final class DeskWindow: NSWindow {
     /// what it is, for the hints (⌘I), and where in it it is drawn (the whole of it if not said)
     var hint: (() -> Hint)?
     var hintRect: (() -> NSRect)?
+    /// On the plus board (⌃⌘=, Plus.swift): the piece's name there, and how many of its cells it takes
+    /// (across, down); none: it stays where the desk puts it
+    var gridKey: String?
+    var gridCells = (across: 2, down: 2)
+    /// only to look at: clicks go through it (but while it can be moved on the board)
+    var passive = false { didSet { ignoresMouseEvents = passive } }
 
     init(view: NSView, frameOn: @escaping (Layout) -> NSRect) {
         self.frameOn = frameOn
@@ -4387,12 +4420,70 @@ final class DeskWindow: NSWindow {
     override var canBecomeKey: Bool { DeskWords.renaming }
     override var canBecomeMain: Bool { false }
 
-    func place(on screen: NSScreen) {
+    /// whether it stands on the board now (the main screen's pieces, while it shows)
+    var onBoard: Bool { PlusGrid.on && gridKey != nil && (screen ?? NSScreen.screens.first) == NSScreen.screens.first }
+
+    /// where it goes on a screen: the desk's place for it, or on the board where it was put there
+    func target(on screen: NSScreen) -> NSRect {
         // by the whole screen, not what the menu bar leaves: on every screen the same, the side dashes in its
         // very middle (the menu bar pushed them down on the main one)
-        setFrame(frameOn(Layout(area: screen.frame)).integral, display: true)
+        let natural = frameOn(Layout(area: screen.frame)).integral
+        guard PlusGrid.on, let key = gridKey, screen == NSScreen.screens.first else { return natural }
+        return PlusGrid.place(key, natural: natural, cells: gridCells, on: screen)
+    }
+
+    func place(on screen: NSScreen, animated: Bool = false) {
+        let r = target(on: screen)
+        ignoresMouseEvents = passive && !(PlusGrid.on && gridKey != nil && screen == NSScreen.screens.first)
+        if animated && isVisible && frame != r && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.32
+                c.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 1, 0.5, 1)
+                animator().setFrame(r, display: true)
+            }
+        } else {
+            setFrame(r, display: true)
+        }
         orderFront(nil)
         contentView?.needsDisplay = true
+    }
+
+    // On the board: held and dragged, it follows the mouse and lands on the nearest cells when let go; a
+    // click without a drag is a click, as it always is.
+    private var press: (at: NSPoint, origin: NSPoint, down: NSEvent)?
+    private var dragging = false
+
+    override func sendEvent(_ event: NSEvent) {
+        guard onBoard else { return super.sendEvent(event) }
+        switch event.type {
+        case .leftMouseDown:
+            press = (NSEvent.mouseLocation, frame.origin, event)
+            dragging = false
+        case .leftMouseDragged:
+            guard let p = press else { return }
+            let m = NSEvent.mouseLocation
+            if !dragging && hypot(m.x - p.at.x, m.y - p.at.y) > 4 {
+                dragging = true
+                NSCursor.closedHand.push()
+            }
+            if dragging { setFrameOrigin(NSPoint(x: p.origin.x + m.x - p.at.x, y: p.origin.y + m.y - p.at.y)) }
+        case .leftMouseUp:
+            guard let p = press else { return }
+            press = nil
+            if dragging {
+                dragging = false
+                NSCursor.pop()
+                if let key = gridKey, let screen = NSScreen.screens.first {
+                    PlusGrid.drop(key, at: frame, cells: gridCells, on: screen)
+                    place(on: screen, animated: true)
+                }
+            } else if !passive {
+                super.sendEvent(p.down)
+                super.sendEvent(event)
+            }
+        default:
+            super.sendEvent(event)
+        }
     }
 
     /// Redraws the piece with its old look fading into the new one (the ink turned with the
@@ -6069,7 +6160,9 @@ final class Desk: NSObject, NSApplicationDelegate {
             let width = l.area.width * 0.24
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
         }
-        waveWindow.ignoresMouseEvents = true
+        waveWindow.passive = true
+        waveWindow.gridKey = "wave"
+        waveWindow.gridCells = (2, 1)
         waveWindow.hint = { Hint(name: "Battery", words: "The battery's charge. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
         let wave = wave
         waveWindow.hintRect = { wave.inkRect }
@@ -6080,7 +6173,9 @@ final class Desk: NSObject, NSApplicationDelegate {
             let width = l.area.width * 0.36
             return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
         }
-        timeWindow.ignoresMouseEvents = true
+        timeWindow.passive = true
+        timeWindow.gridKey = "time"
+        timeWindow.gridCells = (2, 1)
         timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.showDate.shortcut.text): the date (day, month, year), \(DeskKey.showTime.shortcut.text): the time again. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
         timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
@@ -6092,6 +6187,12 @@ final class Desk: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(layout), name: .wallpapersListed, object: nil)
         // the corner words traded about (⌃, the corner's number and an arrow): each to its new corner
         NotificationCenter.default.addObserver(self, selector: #selector(moveTraded), name: CornerSwap.changed, object: nil)
+        // the plus board shown or put away (⌃⌘=): the pieces to their places on it, or back to the desk's
+        NotificationCenter.default.addObserver(forName: PlusGrid.changed, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let screen = NSScreen.screens.first else { return }
+            self.windows.forEach { $0.place(on: screen, animated: true) }
+            Tiler.shared.retile()
+        }
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
         NotificationCenter.default.addObserver(forName: SideMargin.changed, object: nil, queue: .main) { [weak self] _ in
             self?.placePieces()
@@ -6205,6 +6306,8 @@ final class Desk: NSObject, NSApplicationDelegate {
                 return NSRect(x: x, y: y, width: columnWidth, height: height)
             }
             w.hint = { DeskHints.corner(corner) }
+            w.gridKey = "word " + corner.name
+            w.gridCells = (2, 3)
             // the letters themselves, not the column's room round them
             w.hintRect = { [weak w] in
                 let b = w?.contentView?.bounds ?? .zero
@@ -6223,6 +6326,8 @@ final class Desk: NSObject, NSApplicationDelegate {
         wallpapersWindow.hint = {
             Hint(name: "Wallpapers", words: "A dash each, the longer one on the desk now. A click sets one; \(DeskKey.wallpaperBack.shortcut.text) \(DeskKey.wallpaperNext.shortcut.text) step through them.")
         }
+        wallpapersWindow.gridKey = "wallpapers"
+        wallpapersWindow.gridCells = (2, 4)
         wallpapersWindow.hintRect = { [weak wallpapersWindow] in
             let b = wallpapersWindow?.contentView?.bounds ?? .zero
             return NSRect(x: b.midX - 12, y: b.minY, width: 24, height: b.height)
@@ -6236,6 +6341,8 @@ final class Desk: NSObject, NSApplicationDelegate {
         desktopsWindow.hint = {
             Hint(name: "Desktops", words: "A dash each, each with its own windows. \(DeskKey.desktopUp.shortcut.text) \(DeskKey.desktopDown.shortcut.text) go there; \(DeskKey.carryUp.shortcut.text) \(DeskKey.carryDown.shortcut.text) take the window along.")
         }
+        desktopsWindow.gridKey = "desktops"
+        desktopsWindow.gridCells = (2, 4)
         desktopsWindow.hintRect = { [weak desktopsWindow] in
             let b = desktopsWindow?.contentView?.bounds ?? .zero
             return NSRect(x: b.midX - 12, y: b.minY, width: 24, height: b.height)
@@ -6318,7 +6425,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         guard let main = NSScreen.screens.first else { return }
         var placed: [(DeskWindow, NSScreen)] = windows.map { ($0, main) }
         for (set, screen) in zip(others, NSScreen.screens.dropFirst()) { placed += set.map { ($0, screen) } }
-        let target = { (w: DeskWindow, screen: NSScreen) in w.frameOn(Layout(area: screen.frame)).integral }
+        let target = { (w: DeskWindow, screen: NSScreen) in w.target(on: screen) }
         let moving = placed.filter { target($0.0, $0.1) != $0.0.frame }
         guard !moving.isEmpty else { return }
         let hidden = Tiler.shared.on && Tiler.shared.almostFull

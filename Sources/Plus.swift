@@ -251,6 +251,8 @@ final class PlusView: NSView {
 /// pieces and every window; no click reaches it; turned on or off, it fades.
 enum PlusGrid {
     private static let key = "plusGrid"
+    /// shown or put away: the desk's pieces and the windows to their places on it, or back
+    static let changed = Notification.Name("ReDeskPlusGridChanged")
 
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
@@ -259,6 +261,7 @@ enum PlusGrid {
             apply(fade: true)
             // the windows' corners with it
             PlusMarks.apply()
+            NotificationCenter.default.post(name: changed, object: nil)
         }
     }
 
@@ -399,6 +402,82 @@ enum PlusGrid {
             guard maxX - minX >= side, maxY - minY >= side else { return r }
             return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         }
+    }
+
+    // ── on the board: where each piece was put, and the windows' room ──
+
+    /// each piece's place, by its name: the column and the row of its top left cell (rows from the top)
+    private static var places: [String: [Int]] {
+        get { UserDefaults.standard.dictionary(forKey: "plusGridPlaces") as? [String: [Int]] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "plusGridPlaces") }
+    }
+
+    /// the top left cell of a block of `cells` whose middle is nearest a rect's middle, on the board
+    private static func nearest(_ r: NSRect, cells: (across: Int, down: Int), _ b: Board) -> (Int, Int) {
+        let top = b.row(b.down)
+        let col = Int(((r.midX - b.x0) / b.side - CGFloat(cells.across) / 2).rounded())
+        let row = Int(((top - r.midY) / b.side - CGFloat(cells.down) / 2).rounded())
+        return (min(max(col, 0), max(0, b.across - cells.across)), min(max(row, 0), max(0, b.down - cells.down)))
+    }
+
+    /// A piece on the board: its own size, in the middle of its cells (where it was put, or those nearest
+    /// where the desk puts it).
+    static func place(_ key: String, natural: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) -> NSRect {
+        let b = board(screen.frame)
+        let at = places[key].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } ?? nearest(natural, cells: cells, b)
+        let col = min(max(at.0, 0), max(0, b.across - cells.across)), row = min(max(at.1, 0), max(0, b.down - cells.down))
+        let block = NSRect(x: b.column(col), y: b.row(b.down - row - cells.down),
+                           width: CGFloat(cells.across) * b.side, height: CGFloat(cells.down) * b.side)
+        return NSRect(x: block.midX - natural.width / 2, y: block.midY - natural.height / 2,
+                      width: natural.width, height: natural.height).integral
+    }
+
+    /// A piece let go where it was dragged: kept on the cells nearest it.
+    static func drop(_ key: String, at r: NSRect, cells: (across: Int, down: Int), on screen: NSScreen) {
+        let at = nearest(r, cells: cells, board(screen.frame))
+        places[key] = [at.0, at.1]
+    }
+
+    enum Side { case left, right, top, bottom }
+
+    /// the windows' room as set on the board: how many cells in from each side of it (left, top, right, bottom)
+    private static var room: [Int]? {
+        get { (UserDefaults.standard.array(forKey: "plusGridRoom") as? [Int]).flatMap { $0.count == 4 ? $0 : nil } }
+        set { UserDefaults.standard.set(newValue, forKey: "plusGridRoom") }
+    }
+
+    /// The windows' room on the board: as set there (its edges pulled), else the desk's own with its edges
+    /// on the nearest lines; within what the screen leaves (under the menu bar), at least two cells each way.
+    static func area(default r: NSRect, on screen: NSScreen) -> NSRect {
+        let b = board(screen.frame), visible = screen.visibleFrame
+        guard let c = room else { return b.snap(r, within: visible) }
+        var left = c[0], top = c[1], right = c[2], bottom = c[3]
+        while b.column(left) < visible.minX - 0.5 { left += 1 }
+        while b.column(b.across - right) > visible.maxX + 0.5 { right += 1 }
+        while b.row(b.down - top) > visible.maxY + 0.5 { top += 1 }
+        while b.row(bottom) < visible.minY - 0.5 { bottom += 1 }
+        guard b.across - right - left >= 2, b.down - top - bottom >= 2 else { return b.snap(r, within: visible) }
+        return NSRect(x: b.column(left), y: b.row(bottom), width: b.column(b.across - right) - b.column(left),
+                      height: b.row(b.down - top) - b.row(bottom))
+    }
+
+    /// An outer edge of the windows pulled (`to`: where it is now): the room's side to the nearest line,
+    /// kept. Whether it moved.
+    static func pullArea(_ side: Side, to: CGFloat, from area: NSRect, on screen: NSScreen) -> Bool {
+        let b = board(screen.frame), visible = screen.visibleFrame
+        let col = { (x: CGFloat) in Int(((x - b.x0) / b.side).rounded()) }
+        let row = { (y: CGFloat) in Int(((y - b.y0) / b.side).rounded()) }
+        var c = room ?? [col(area.minX), b.down - row(area.maxY), b.across - col(area.maxX), row(area.minY)]
+        let was = c
+        switch side {
+        case .left: c[0] = min(max(col(to), col(visible.minX + 0.5)), b.across - c[2] - 2)
+        case .right: c[2] = min(max(b.across - col(to), b.across - col(visible.maxX - 0.5)), b.across - c[0] - 2)
+        case .top: c[1] = min(max(b.down - row(to), b.down - row(visible.maxY - 0.5)), b.down - c[3] - 2)
+        case .bottom: c[3] = min(max(row(to), row(visible.minY + 0.5)), b.down - c[1] - 2)
+        }
+        guard c != was else { return false }
+        room = c
+        return true
     }
 
     static func board(_ area: NSRect) -> Board {
