@@ -258,6 +258,13 @@ enum PlusGrid {
         get { UserDefaults.standard.bool(forKey: key) }
         set {
             UserDefaults.standard.set(newValue, forKey: key)
+            // the windows no longer tiled on the board, but put on it by hand; tiled again after, if they were
+            if newValue {
+                UserDefaults.standard.set(Tiler.shared.on, forKey: "tilingBeforeBoard")
+                if Tiler.shared.on { Tiler.shared.on = false }
+            } else if UserDefaults.standard.bool(forKey: "tilingBeforeBoard") {
+                Tiler.shared.on = true
+            }
             apply(fade: true)
             // the windows' corners with it
             PlusMarks.apply()
@@ -286,7 +293,7 @@ enum PlusGrid {
             c.duration = duration
             old.forEach { $0.animator().alphaValue = 0 }
         }, completionHandler: { old.forEach { $0.orderOut(nil) } })
-        guard on else { return }
+        guard on else { return WindowMagnet.apply() }
         layers = NSScreen.screens.map { screen in
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isOpaque = false
@@ -310,6 +317,7 @@ enum PlusGrid {
                 layers.forEach { $0.animator().alphaValue = 1 }
             }
         }
+        WindowMagnet.apply()
         // the pieces move now and then (a column moved, a piece shown or hidden): looked at twice a second
         let t = Timer(timeInterval: 0.5, repeats: true) { _ in refresh() }
         RunLoop.main.add(t, forMode: .common)
@@ -500,5 +508,84 @@ enum PlusGrid {
         guard let b = best else { return (size.width / 16, 16, max(1, Int(size.height / (size.width / 16)))) }
         // each cut in four: half as far between the pluses, the board as even
         return (b.side / 2, b.across * 2, b.down * 2)
+    }
+}
+
+/// The windows on the plus board (⌃⌘=): not tiled, moved and resized by hand, and when let go their edges
+/// go to the board's nearest lines, as the desk's pieces do (the Re apps' windows on the main screen). While
+/// one is dragged, a frame shows where it will go.
+enum WindowMagnet {
+    private static var timer: Timer?
+    private static var pressed = false
+    private static var before: [(window: AXUIElement, frame: NSRect)] = []
+    private static let overlay = DropOverlay()
+
+    static func apply() {
+        timer?.invalidate()
+        timer = nil
+        overlay.hide()
+        guard PlusGrid.on, AXIsProcessTrusted() else { return }
+        // on it at once: each window to its nearest lines
+        for w in windows() { if let r = frame(of: w), let to = snapped(r), to != r { setFrame(of: w, to: to, exact: true) } }
+        let t = Timer(timeInterval: 0.05, repeats: true) { _ in tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// the Re apps' windows on the main screen, in sight
+    private static func windows() -> [AXUIElement] {
+        guard let main = NSScreen.screens.first else { return [] }
+        return NSWorkspace.shared.runningApplications
+            .filter { tiledApps.contains($0.bundleIdentifier ?? "") && !$0.isHidden }
+            .flatMap { app -> [AXUIElement] in
+                var value: CFTypeRef?
+                AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute as CFString, &value)
+                return (value as? [AXUIElement]) ?? []
+            }
+            .filter { w in
+                var sub: CFTypeRef?, min: CFTypeRef?
+                AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &sub)
+                AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &min)
+                guard sub as? String == kAXStandardWindowSubrole, min as? Bool != true, let r = frame(of: w) else { return false }
+                return main.frame.contains(NSPoint(x: r.midX, y: r.midY))
+            }
+    }
+
+    /// a window's frame with its edges on the board's nearest lines, within what the screen leaves
+    private static func snapped(_ r: NSRect) -> NSRect? {
+        guard let main = NSScreen.screens.first else { return nil }
+        return PlusGrid.board(main.frame).snap(r, within: main.visibleFrame).integral
+    }
+
+    private static func tick() {
+        let down = NSEvent.pressedMouseButtons & 1 != 0
+        if down {
+            if !pressed {
+                pressed = true
+                before = windows().compactMap { w in frame(of: w).map { (w, $0) } }
+                return
+            }
+            // the one being moved or resized: where it would land
+            if let moving = before.first(where: { item in frame(of: item.window).map { !same($0, item.frame) } ?? false }),
+               let now = frame(of: moving.window), let to = snapped(now) {
+                overlay.show(to)
+            }
+        } else if pressed {
+            pressed = false
+            overlay.hide()
+            let moved = before
+            before = []
+            // a moment for the window to take its last place, then onto the lines
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                for item in moved {
+                    guard let now = frame(of: item.window), !same(now, item.frame), let to = snapped(now) else { continue }
+                    setFrame(of: item.window, to: to, exact: true)
+                }
+            }
+        }
+    }
+
+    private static func same(_ a: NSRect, _ b: NSRect) -> Bool {
+        abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2 && abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2
     }
 }

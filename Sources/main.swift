@@ -2094,6 +2094,8 @@ final class Tiler {
 
     var on = UserDefaults.standard.bool(forKey: Tiler.key) {
         didSet {
+            // on the plus board (⌃⌘=) the windows are put by hand, not tiled: it stays off while that shows
+            if on && PlusGrid.on { on = false; return }
             UserDefaults.standard.set(on, forKey: Tiler.key)
             if on { start() } else { stop() }
             NotificationCenter.default.post(name: .arrangementChanged, object: nil)
@@ -2978,6 +2980,8 @@ final class Tiler {
     /// ⌘1…⌘9 (in the Re apps): this layout, with tiling on.
     /// Choosing the arrangement already in use evens out what resizing changed.
     func choose(_ arrangement: Arrangement) {
+        // on the plus board no layouts: the windows are put by hand
+        guard !PlusGrid.on else { return }
         if on && arrangement == self.arrangement { shares[sharesKey] = nil }
         self.arrangement = arrangement
         on = true
