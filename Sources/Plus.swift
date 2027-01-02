@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// Plus, with the plus grid (⌃⌘=): the Re apps' windows' corners marked with a thin + (other
 /// apps' windows none, though they still hide a corner under them), as a print's
@@ -316,6 +317,7 @@ enum PlusGrid {
             c.duration = duration
             old.forEach { $0.animator().alphaValue = 0 }
         }, completionHandler: { old.forEach { $0.orderOut(nil) } })
+        CellPick.apply()
         guard on else { return WindowMagnet.apply() }
         layers = NSScreen.screens.map { screen in
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -986,5 +988,119 @@ enum BoardLayouts {
     static func recall(_ n: Int) {
         guard let kept = slots[String(n)] as? [String: Any] else { return NSSound.beep() }
         put(kept, pieces: true)
+    }
+}
+
+/// Cells picked on the plus board, for a new window: dragged out on the bare desktop (where the Finder would
+/// draw its box), the cells it covers show, the pluses with them; with the mouse still held, a Re app's
+/// letter (F ReFile, S ReSurf, T ReTerm, N ReNote) opens a new window of it on those cells (the app opened
+/// first if it is not running). Let go without a letter, or Esc: nothing. Cells others take, or fewer than
+/// two each way: a beep.
+enum CellPick {
+    private static var monitors: [Any] = []
+    private static var start: NSPoint?
+    private static var screen: NSScreen?
+    private(set) static var picked: NSRect?
+    /// picking now (a key then goes to it, not to the app in front)
+    static var active: Bool { picked != nil }
+    private static let overlay = CellOverlay(level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow))))
+
+    /// watched while the board is shown
+    static func apply() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors = []
+        end()
+        guard PlusGrid.on else { return }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: { e in
+            switch e.type {
+            case .leftMouseDown: down()
+            case .leftMouseDragged: dragged()
+            case .leftMouseUp: end()
+            default: break
+            }
+        }) { monitors.append(m) }
+    }
+
+    /// pressed on the bare desktop: no window of anyone's over that point but the desktop's own
+    private static func down() {
+        end()
+        let p = NSEvent.mouseLocation
+        guard let main = NSScreen.screens.first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let cg = CGPoint(x: p.x, y: main.frame.maxY - p.y)
+        for w in list {
+            guard (w[kCGWindowOwnerPID as String] as? pid_t) != me,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(cg) else { continue }
+            // the first one there, front to back: the desktop's (below every window), or something else
+            guard (w[kCGWindowLayer as String] as? Int ?? 0) < 0 else { return }
+            break
+        }
+        start = p
+        screen = NSScreen.screens.first { $0.frame.contains(p) }
+    }
+
+    private static func dragged() {
+        guard let s = start, let screen else { return }
+        let p = NSEvent.mouseLocation
+        guard picked != nil || hypot(p.x - s.x, p.y - s.y) > 6 else { return }
+        let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+        let top = b.row(b.down)
+        let cols = [s.x, p.x].map { ($0 - b.x0) / b.side }, rows = [s.y, p.y].map { (top - $0) / b.side }
+        let c0 = max(span.cols.lowerBound, Int(cols.min()!.rounded(.down))), c1 = min(span.cols.upperBound, Int(cols.max()!.rounded(.up)))
+        let r0 = max(span.rows.lowerBound, Int(rows.min()!.rounded(.down))), r1 = min(span.rows.upperBound, Int(rows.max()!.rounded(.up)))
+        guard c1 > c0, r1 > r0 else { return }
+        let r = b.rect(of: CellBlock(col: c0, row: r0, across: c1 - c0, down: r1 - r0)).integral
+        picked = r
+        PlusGrid.reveal(true)
+        overlay.show(r)
+    }
+
+    /// let go, or done: the cells and the pluses go
+    static func end() {
+        if picked != nil {
+            overlay.hide()
+            PlusGrid.reveal(false)
+        }
+        picked = nil
+        start = nil
+    }
+
+    /// the app a key's letter names (its corner word's first letter, as it comes: F S T N)
+    static func corner(for key: Int) -> Corner? {
+        let letters = [kVK_ANSI_F: "F", kVK_ANSI_S: "S", kVK_ANSI_T: "T", kVK_ANSI_N: "N"]
+        guard let l = letters[key] else { return nil }
+        return corners.first { $0.name.hasPrefix(l) }
+    }
+
+    /// a new window of that app on the picked cells
+    static func open(_ corner: Corner) {
+        guard let r = picked, let screen else { return }
+        let b = PlusGrid.board(screen.frame)
+        let block = b.block(of: r)
+        end()
+        guard block.across >= 2, block.down >= 2,
+              !PlusGrid.taken(on: screen).contains(where: { $0.overlaps(block) }) else { return NSSound.beep() }
+        let before = Set(WindowMagnet.windows().compactMap { Desktops.number(of: $0) })
+        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == corner.bundle }) {
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.artursavytskyi.re.open"),
+                object: "\(corner.bundle) \(Int(r.minX)) \(Int(r.minY)) \(Int(r.width)) \(Int(r.height))", deliverImmediately: true)
+        } else {
+            ReDesk.open(corner)
+        }
+        // the new window, when it shows, on those cells (the app's own first window, if it was just opened)
+        var tries = 0
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { t in
+            tries += 1
+            if tries > 80 { return t.invalidate() }
+            guard let w = WindowMagnet.windows().first(where: { w in
+                Desktops.number(of: w).map { !before.contains($0) } ?? false
+            }) else { return }
+            t.invalidate()
+            if let now = frame(of: w), now != r { setFrame(of: w, to: r, exact: true) }
+        }
     }
 }

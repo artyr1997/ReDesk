@@ -1653,6 +1653,15 @@ enum CommandKeys {
                 return Unmanaged.passUnretained(event)
             }
             let key = Int(event.getIntegerValueField(.keyboardEventKeycode))
+            // cells picked on the plus board, the mouse still held: a Re app's letter opens it there, Esc lets go
+            if CellPick.active, type == .keyDown || type == .keyUp,
+               event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]).isEmpty {
+                if key == kVK_Escape { if type == .keyDown { DispatchQueue.main.async { CellPick.end() } }; return nil }
+                if let corner = CellPick.corner(for: key) {
+                    if type == .keyDown { DispatchQueue.main.async { CellPick.open(corner) } }
+                    return nil
+                }
+            }
             // the hints shown (⌘I): their key let go, held, or Esc; its repeats typing nothing
             if DeskHints.shown {
                 if key == DeskKey.hints.shortcut.key {
