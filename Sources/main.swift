@@ -203,6 +203,8 @@ enum DeskScale {
     private static var chosenText: CGFloat = kept("scale.text")
     static var buttons: CGFloat { PlusGrid.on ? steps[1] : chosenButtons }
     static var text: CGFloat { PlusGrid.on ? steps[1] : chosenText }
+    /// the time and the battery: as the words, but on the board well larger (there they stand in their cells)
+    static var widgets: CGFloat { PlusGrid.on ? steps[6] : chosenText }
 
     private static func kept(_ key: String) -> CGFloat {
         let v = CGFloat(UserDefaults.standard.double(forKey: key))
@@ -3806,13 +3808,13 @@ final class TimeView: DeskView {
 
     /// where the figures are, for the hints' frame
     var inkRect: NSRect {
-        let w = CGFloat(shown.count) * Self.step + 6, h = 18 * DeskScale.text
+        let w = CGFloat(shown.count) * Self.step + 6, h = 18 * DeskScale.widgets
         return NSRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
     }
 
     /// the desk's letters, small, the figures a little apart
-    static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.text) ?? .systemFont(ofSize: 13, weight: .light) }
-    static var step: CGFloat { 11 * DeskScale.text }
+    static var font: NSFont { NSFont(descriptor: letterFont.fontDescriptor, size: 13 * DeskScale.widgets) ?? .systemFont(ofSize: 13, weight: .light) }
+    static var step: CGFloat { 11 * DeskScale.widgets }
 
     override func draw(_ dirtyRect: NSRect) {
         let mid = bounds.midY
@@ -3878,7 +3880,7 @@ final class ChargeView: DeskView {
 
     var inkRect: NSRect {
         guard !shown.isEmpty else { return .zero }
-        let w = CGFloat(shown.count) * TimeView.step + 6, h = 18 * DeskScale.text
+        let w = CGFloat(shown.count) * TimeView.step + 6, h = 18 * DeskScale.widgets
         return NSRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
     }
 
