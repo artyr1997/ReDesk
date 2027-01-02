@@ -203,8 +203,8 @@ enum DeskScale {
     private static var chosenText: CGFloat = kept("scale.text")
     static var buttons: CGFloat { PlusGrid.on ? steps[1] : chosenButtons }
     static var text: CGFloat { PlusGrid.on ? steps[1] : chosenText }
-    /// the time and the battery: as the words, but on the board well larger (there they stand in their cells)
-    static var widgets: CGFloat { PlusGrid.on ? steps[6] : chosenText }
+    /// the time and the battery: as the words, but on the board larger (there they stand in their three cells)
+    static var widgets: CGFloat { PlusGrid.on ? steps[5] : chosenText }
 
     private static func kept(_ key: String) -> CGFloat {
         let v = CGFloat(UserDefaults.standard.double(forKey: key))
@@ -6320,7 +6320,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         }
         waveWindow.passive = true
         waveWindow.gridKey = "wave"
-        waveWindow.gridCells = (2, 1)
+        waveWindow.gridCells = (3, 1)
         waveWindow.hint = { Hint(name: "Battery", words: "The battery's charge. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
         waveWindow.hintRect = { wave.inkRect }
         made.append(waveWindow)
@@ -6332,7 +6332,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         }
         timeWindow.passive = true
         timeWindow.gridKey = "time"
-        timeWindow.gridCells = (2, 1)
+        timeWindow.gridCells = (3, 1)
         timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.showDate.shortcut.text): the date (day, month, year), \(DeskKey.showTime.shortcut.text): the time again. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
         timeWindow.hintRect = { timeView.inkRect }
         // the time (Desk.showTime)
