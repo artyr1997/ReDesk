@@ -582,8 +582,9 @@ final class CellOverlay {
 /// A block of the board's cells: its top left cell (columns from the left, rows from the top) and its size.
 struct CellBlock: Equatable {
     var col: Int, row: Int, across: Int, down: Int
+    /// too near: over it, or without a free cell between them (every two things on the board one cell apart)
     func overlaps(_ o: CellBlock) -> Bool {
-        col < o.col + o.across && o.col < col + across && row < o.row + o.down && o.row < row + down
+        col < o.col + o.across + 1 && o.col < col + across + 1 && row < o.row + o.down + 1 && o.row < row + down + 1
     }
 }
 
@@ -852,13 +853,13 @@ enum WindowMagnet {
         for (o, ob) in all where ob.overlaps(to) {
             var nb = ob
             if ob.col >= a.col + a.across {                      // on the right: its left edge back
-                nb.col = to.col + to.across; nb.across = ob.col + ob.across - nb.col
+                nb.col = to.col + to.across + 1; nb.across = ob.col + ob.across - nb.col
             } else if ob.col + ob.across <= a.col {              // on the left: its right edge back
-                nb.across = to.col - ob.col
+                nb.across = to.col - 1 - ob.col
             } else if ob.row >= a.row + a.down {                 // below: its top down
-                nb.row = to.row + to.down; nb.down = ob.row + ob.down - nb.row
+                nb.row = to.row + to.down + 1; nb.down = ob.row + ob.down - nb.row
             } else if ob.row + ob.down <= a.row {                // above: its foot up
-                nb.down = to.row - ob.row
+                nb.down = to.row - 1 - ob.row
             } else { return nil }
             guard nb.across >= 2, nb.down >= 2, !pieces.contains(where: { $0.overlaps(nb) }) else { return nil }
             changed.append((o, nb))
@@ -884,10 +885,11 @@ enum WindowMagnet {
         let near = others(on: screen, except: w).map(\.block)
         let across = { (o: CellBlock) in o.row < a.row + a.down && a.row < o.row + o.down }
         let upDown = { (o: CellBlock) in o.col < a.col + a.across && a.col < o.col + o.across }
-        let onLeft = near.contains { $0.col + $0.across == a.col && across($0) }
-        let onRight = near.contains { $0.col == a.col + a.across && across($0) }
-        let above = near.contains { $0.row + $0.down == a.row && upDown($0) }
-        let below = near.contains { $0.row == a.row + a.down && upDown($0) }
+        // a neighbour: one free cell between them
+        let onLeft = near.contains { $0.col + $0.across + 1 == a.col && across($0) }
+        let onRight = near.contains { $0.col == a.col + a.across + 1 && across($0) }
+        let above = near.contains { $0.row + $0.down + 1 == a.row && upDown($0) }
+        let below = near.contains { $0.row == a.row + a.down + 1 && upDown($0) }
         var to = a
         var follow = false
         switch direction {
@@ -906,10 +908,10 @@ enum WindowMagnet {
             for (o, ob) in others(on: screen, except: w) {
                 var nb = ob
                 switch direction {
-                case .right where ob.col + ob.across == a.col && across(ob): nb.across += 1
-                case .left where ob.col == a.col + a.across && across(ob): nb.col -= 1; nb.across += 1
-                case .down where ob.row + ob.down == a.row && upDown(ob): nb.down += 1
-                case .up where ob.row == a.row + a.down && upDown(ob): nb.row -= 1; nb.down += 1
+                case .right where ob.col + ob.across + 1 == a.col && across(ob): nb.across += 1
+                case .left where ob.col == a.col + a.across + 1 && across(ob): nb.col -= 1; nb.across += 1
+                case .down where ob.row + ob.down + 1 == a.row && upDown(ob): nb.down += 1
+                case .up where ob.row == a.row + a.down + 1 && upDown(ob): nb.row -= 1; nb.down += 1
                 default: continue
                 }
                 let rest = changes.map(\.1) + others(on: screen, except: w).filter { !CFEqual($0.window, o) }.map(\.block)
