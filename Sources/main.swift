@@ -6344,7 +6344,7 @@ final class Desk: NSObject, NSApplicationDelegate {
             }
             w.hint = { DeskHints.corner(corner) }
             w.gridKey = "word " + corner.name
-            w.gridCells = (2, 3)
+            w.gridCells = (2, 4)
             // the letters themselves, not the column's room round them
             w.hintRect = { [weak w] in
                 let b = w?.contentView?.bounds ?? .zero
