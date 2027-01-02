@@ -4500,6 +4500,7 @@ final class DeskWindow: NSWindow {
             if !dragging && hypot(m.x - p.at.x, m.y - p.at.y) > 4 {
                 dragging = true
                 NSCursor.closedHand.push()
+                PlusGrid.reveal(true)
             }
             if dragging {
                 setFrameOrigin(NSPoint(x: p.origin.x + m.x - p.at.x, y: p.origin.y + m.y - p.at.y))
@@ -4513,6 +4514,7 @@ final class DeskWindow: NSWindow {
             if dragging {
                 dragging = false
                 NSCursor.pop()
+                PlusGrid.reveal(false)
                 if let screen = home ?? self.screen, let key = boardKey(on: screen) {
                     PlusGrid.drop(key, at: frame, cells: gridCells, on: screen)
                     place(on: screen, animated: true)

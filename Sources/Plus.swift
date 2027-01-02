@@ -272,6 +272,30 @@ enum PlusGrid {
     }
 
     private static var layers: [NSWindow] = []
+    private static var revealed = false
+    private static var flashEnd: DispatchWorkItem?
+
+    /// The pluses only while something is being moved on the board (a window, a word, a piece): they come
+    /// as it is taken up and go as it is let go; not there otherwise, to keep the desk quiet.
+    static func reveal(_ shown: Bool) {
+        flashEnd?.cancel()
+        flashEnd = nil
+        guard shown != revealed else { return }
+        revealed = shown
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = reduce ? 0 : (shown ? 0.18 : 0.35)
+            layers.forEach { $0.animator().alphaValue = shown ? 1 : 0 }
+        }
+    }
+
+    /// a moment of them (a window resized or traded from the keyboard)
+    static func flash() {
+        reveal(true)
+        let end = DispatchWorkItem { reveal(false) }
+        flashEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: end)
+    }
     private static var watching = false
     private static var timer: Timer?
 
@@ -305,17 +329,13 @@ enum PlusGrid {
             window.isReleasedWhenClosed = false
             window.contentView = GridView(frame: NSRect(origin: .zero, size: screen.frame.size))
             window.setFrame(screen.frame, display: false)
-            window.alphaValue = duration > 0 ? 0 : 1
+            // out of sight till something is moved on it
+            window.alphaValue = 0
             window.orderFrontRegardless()
             return window
         }
+        revealed = false
         refresh()
-        if duration > 0 {
-            NSAnimationContext.runAnimationGroup { c in
-                c.duration = duration
-                layers.forEach { $0.animator().alphaValue = 1 }
-            }
-        }
         WindowMagnet.apply()
         // the pieces move now and then (a column moved, a piece shown or hidden): looked at twice a second
         let t = Timer(timeInterval: 0.5, repeats: true) { _ in refresh() }
@@ -748,11 +768,13 @@ enum WindowMagnet {
             // the one being moved or resized: where it would land
             if let moving = before.first(where: { item in frame(of: item.window).map { !same($0, item.frame) } ?? false }),
                let now = frame(of: moving.window), let to = landing(moving.window, now) {
+                PlusGrid.reveal(true)
                 overlay.show(to)
             }
         } else if pressed {
             pressed = false
             overlay.hide()
+            PlusGrid.reveal(false)
             let moved = before
             before = []
             // a moment for the window to take its last place, then onto its cells (or back, with no room)
@@ -792,6 +814,7 @@ enum WindowMagnet {
         }
         guard to.across >= 2, to.down >= 2, span.cols.contains(to.col + to.across), span.rows.contains(to.row + to.down),
               !PlusGrid.taken(on: screen, exceptWindow: w).contains(where: { $0.overlaps(to) }) else { return }
+        PlusGrid.flash()
         glide([(w, r, b.rect(of: to).integral)])
     }
 
@@ -809,6 +832,7 @@ enum WindowMagnet {
             }
         }
         guard let (o, or) = others.compactMap({ item in score(item.1).map { (item, $0) } }).min(by: { $0.1 < $1.1 })?.0 else { return }
+        PlusGrid.flash()
         glide([(w, r, or), (o, or, r)])
     }
 
