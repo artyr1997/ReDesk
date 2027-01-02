@@ -587,11 +587,12 @@ extension PlusGrid {
         let b = board(screen.frame)
         let pieces = NSApp.windows.compactMap { $0 as? DeskWindow }
             .filter { $0.isVisible && $0.alphaValue > 0.01 && $0.gridKey != nil && $0.gridKey != exceptPiece && $0.onBoard }
+            .filter { screen.frame.intersects($0.frame) }
             .map { w -> CellBlock in
                 let at = nearestBlock(w.frame, cells: w.gridCells, b)
                 return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
             }
-        let windows = WindowMagnet.windows()
+        let windows = WindowMagnet.windows(on: screen)
             .filter { w in exceptWindow.map { !CFEqual($0, w) } ?? true }
             .compactMap { frame(of: $0).map { b.block(of: $0) } }
         return pieces + windows
@@ -639,8 +640,8 @@ extension PlusGrid {
 /// The windows on the plus board (⌃⌘=): not tiled, put by hand, each on its own cells (none over another,
 /// nor over the desk's pieces): let go, a window's edges go to the board's nearest lines, or the nearest
 /// free cells of its size; while it is dragged they show, filled faintly. ⌘fn arrows resize it a cell at a
-/// time, ⌘⌥ arrows trade it with its neighbour that way, place and size (the Re apps' windows on the main
-/// screen).
+/// time, ⌘⌥ arrows trade it with its neighbour that way, place and size (the Re apps' windows, each on the
+/// board of the screen it is on, every screen its own).
 enum WindowMagnet {
     private static var timer: Timer?
     private static var pressed = false
@@ -651,23 +652,27 @@ enum WindowMagnet {
         timer?.invalidate()
         timer = nil
         overlay.hide()
-        guard PlusGrid.on, AXIsProcessTrusted(), let screen = NSScreen.screens.first else { return }
-        // on it at once: each window to its nearest free cells
-        let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
-        var placed = NSApp.windows.compactMap { $0 as? DeskWindow }
-            .filter { $0.isVisible && $0.gridKey != nil && $0.onBoard }
-            .map { w -> CellBlock in
-                let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
-                return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
-            }
+        guard PlusGrid.on, AXIsProcessTrusted() else { return }
+        // on it at once: each window to its nearest free cells, on each screen
         var moves: [(AXUIElement, NSRect, NSRect)] = []
-        for w in windows() {
-            guard let r = frame(of: w) else { continue }
-            let want = b.block(of: r)
-            let to = PlusGrid.free(want, among: placed, cols: span.cols, rows: span.rows) ?? want
-            placed.append(to)
-            let target = b.rect(of: to).integral
-            if target != r { moves.append((w, r, target)) }
+        for screen in NSScreen.screens {
+            let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+            var placed = NSApp.windows.compactMap { $0 as? DeskWindow }
+                .filter { $0.isVisible && $0.gridKey != nil && $0.onBoard && screen.frame.intersects($0.frame) }
+                .map { w -> CellBlock in
+                    let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
+                    return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
+                }
+            for w in windows(on: screen) {
+                guard let r = frame(of: w) else { continue }
+                var want = b.block(of: r)
+                want.across = min(want.across, span.cols.count - 1)
+                want.down = min(want.down, span.rows.count - 1)
+                let to = PlusGrid.free(want, among: placed, cols: span.cols, rows: span.rows) ?? want
+                placed.append(to)
+                let target = b.rect(of: to).integral
+                if target != r { moves.append((w, r, target)) }
+            }
         }
         glide(moves)
         let t = Timer(timeInterval: 0.05, repeats: true) { _ in tick() }
@@ -675,10 +680,18 @@ enum WindowMagnet {
         timer = t
     }
 
-    /// the Re apps' windows on the main screen, in sight
-    static func windows() -> [AXUIElement] {
-        guard let main = NSScreen.screens.first else { return [] }
-        return NSWorkspace.shared.runningApplications
+    /// the screen a window (its frame) is on: the one with its middle, else the one it covers most
+    static func screen(of r: NSRect) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSPoint(x: r.midX, y: r.midY)) }
+            ?? NSScreen.screens.max { a, b in
+                let x = a.frame.intersection(r), y = b.frame.intersection(r)
+                return x.width * x.height < y.width * y.height
+            }
+    }
+
+    /// the Re apps' windows in sight, on one screen or on any
+    static func windows(on only: NSScreen? = nil) -> [AXUIElement] {
+        NSWorkspace.shared.runningApplications
             .filter { tiledApps.contains($0.bundleIdentifier ?? "") && !$0.isHidden }
             .flatMap { app -> [AXUIElement] in
                 var value: CFTypeRef?
@@ -690,13 +703,14 @@ enum WindowMagnet {
                 AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &sub)
                 AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &min)
                 guard sub as? String == kAXStandardWindowSubrole, min as? Bool != true, let r = frame(of: w) else { return false }
-                return main.frame.contains(NSPoint(x: r.midX, y: r.midY))
+                guard let on = screen(of: r) else { return false }
+                return only.map { $0 == on } ?? true
             }
     }
 
     /// where a window at `r` lands: its nearest cells, or the nearest free ones of its size
     private static func landing(_ w: AXUIElement, _ r: NSRect) -> NSRect? {
-        guard let screen = NSScreen.screens.first else { return nil }
+        guard let screen = screen(of: r) else { return nil }
         let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
         var want = b.block(of: r)
         want.across = min(want.across, span.cols.count - 1)
@@ -749,7 +763,7 @@ enum WindowMagnet {
     /// ⌘fn arrows: the window's right edge (→ further, ← back) or its foot (↓ lower, ↑ higher) a cell, if
     /// those cells are free and it keeps two each way
     static func resize(_ direction: Tiler.Direction) {
-        guard let screen = NSScreen.screens.first, let w = focused(), let r = frame(of: w) else { return }
+        guard let w = focused(), let r = frame(of: w), let screen = screen(of: r) else { return }
         let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
         var to = b.block(of: r)
         switch direction {
@@ -765,8 +779,8 @@ enum WindowMagnet {
 
     /// ⌘⌥ arrows: the window and its nearest neighbour that way trade places and sizes
     static func trade(_ direction: Tiler.Direction) {
-        guard let w = focused(), let r = frame(of: w) else { return }
-        let others = windows().filter { !CFEqual($0, w) }.compactMap { o in frame(of: o).map { (o, $0) } }
+        guard let w = focused(), let r = frame(of: w), let screen = screen(of: r) else { return }
+        let others = windows(on: screen).filter { !CFEqual($0, w) }.compactMap { o in frame(of: o).map { (o, $0) } }
         let score = { (o: NSRect) -> CGFloat? in
             let dx = o.midX - r.midX, dy = o.midY - r.midY
             switch direction {
