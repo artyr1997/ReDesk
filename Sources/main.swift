@@ -194,12 +194,15 @@ var letterFont: NSFont {
 }
 
 /// The desk's letter sizes as one likes them: ⌘⇧= / ⌘⇧- the corner words, ⌘= / ⌘- the desk's other words (the
-/// time, the apps across the top); with the desk in front (with a Re app in front, its own). Kept.
+/// time, the apps across the top); with the desk in front (with a Re app in front, its own). Kept. On the plus
+/// board (⌃⌘=) both the one but smallest, whatever was chosen (and the keys only beep), till it is put away.
 enum DeskScale {
     static let changed = Notification.Name("ReDeskScaleChanged")
     static let steps: [CGFloat] = [0.75, 0.85, 1, 1.1, 1.2, 1.35, 1.5, 1.7]
-    static var buttons: CGFloat = kept("scale.buttons")
-    static var text: CGFloat = kept("scale.text")
+    private static var chosenButtons: CGFloat = kept("scale.buttons")
+    private static var chosenText: CGFloat = kept("scale.text")
+    static var buttons: CGFloat { PlusGrid.on ? steps[1] : chosenButtons }
+    static var text: CGFloat { PlusGrid.on ? steps[1] : chosenText }
 
     private static func kept(_ key: String) -> CGFloat {
         let v = CGFloat(UserDefaults.standard.double(forKey: key))
@@ -212,15 +215,15 @@ enum DeskScale {
     }
 
     static func buttons(_ way: Int) {
-        guard let n = next(buttons, way) else { return NSSound.beep() }
-        buttons = n
+        guard !PlusGrid.on, let n = next(buttons, way) else { return NSSound.beep() }
+        chosenButtons = n
         UserDefaults.standard.set(Double(n), forKey: "scale.buttons")
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
     static func text(_ way: Int) {
-        guard let n = next(text, way) else { return NSSound.beep() }
-        text = n
+        guard !PlusGrid.on, let n = next(text, way) else { return NSSound.beep() }
+        chosenText = n
         UserDefaults.standard.set(Double(n), forKey: "scale.text")
         NotificationCenter.default.post(name: changed, object: nil)
     }

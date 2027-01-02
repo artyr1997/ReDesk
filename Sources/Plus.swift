@@ -262,6 +262,8 @@ enum PlusGrid {
             apply(fade: true)
             // the windows' corners with it
             PlusMarks.apply()
+            // the desk's words and pieces their board size, or as chosen again
+            NotificationCenter.default.post(name: DeskScale.changed, object: nil)
             NotificationCenter.default.post(name: changed, object: nil)
         }
     }
