@@ -189,6 +189,8 @@ private let japaneseWords: [String: String] = [
     "a layout (its number)": "レイアウト（その番号）",
     "plus grid: the windows kept as a layout (its number)": "プラスの格子：窓をレイアウトとして保存（その番号）",
     "plus grid: keep a layout": "プラスの格子：レイアウトを保存",
+    "plus grid: the window a cell that way": "プラスの格子：窓をその方へ一マス",
+    "plus grid: move the window": "プラスの格子：窓を動かす",
     "the layouts: see, make and change them": "レイアウト：見る、作る、変える",
     "the battery (in an app, its title): top / foot": "電池（アプリではタイトル）：上 / 下",
     "ReFile / ReSurf / ReTerm / ReNote": "ReFile / ReSurf / ReTerm / ReNote",

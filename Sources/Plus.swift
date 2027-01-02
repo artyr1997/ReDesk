@@ -748,6 +748,14 @@ enum WindowMagnet {
             }
     }
 
+    /// a window resized by hand from `was` to `r`: its new cells, the windows it ran into giving way; none if
+    /// it cannot be so (a piece in the way: back as it was)
+    private static func resized(_ w: AXUIElement, from was: NSRect, to r: NSRect) -> [(AXUIElement, CellBlock)]? {
+        guard let screen = screen(of: was) else { return nil }
+        let b = PlusGrid.board(screen.frame)
+        return push(w, from: b.block(of: was), to: b.block(of: r), on: screen)
+    }
+
     /// where a window at `r` lands: its nearest cells, or the nearest free ones of its size
     private static func landing(_ w: AXUIElement, _ r: NSRect) -> NSRect? {
         guard let screen = screen(of: r) else { return nil }
@@ -769,9 +777,15 @@ enum WindowMagnet {
             }
             // the one being moved or resized: where it would land
             if let moving = before.first(where: { item in frame(of: item.window).map { !same($0, item.frame) } ?? false }),
-               let now = frame(of: moving.window), let to = landing(moving.window, now) {
+               let now = frame(of: moving.window) {
                 PlusGrid.reveal(true)
-                overlay.show(to)
+                if sized(moving.frame, now), let screen = screen(of: moving.frame) {
+                    // resized: its new cells if the others can give way, else as it was
+                    let to = resized(moving.window, from: moving.frame, to: now)?.first?.1
+                    overlay.show(to.map { PlusGrid.board(screen.frame).rect(of: $0).integral } ?? moving.frame)
+                } else if let to = landing(moving.window, now) {
+                    overlay.show(to)
+                }
             }
         } else if pressed {
             pressed = false
@@ -783,6 +797,11 @@ enum WindowMagnet {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                 for item in moved {
                     guard let now = frame(of: item.window), !same(now, item.frame) else { continue }
+                    if sized(item.frame, now), let screen = screen(of: item.frame) {
+                        if let changes = resized(item.window, from: item.frame, to: now) { glide(changes, on: screen) }
+                        else { glide([(item.window, now, item.frame)]) }
+                        continue
+                    }
                     let to = landing(item.window, now) ?? item.frame
                     glide([(item.window, now, to)])
                 }
@@ -802,20 +821,120 @@ enum WindowMagnet {
         return windows().first { CFEqual($0, w) }
     }
 
-    /// ⌘fn arrows: the window's right edge (→ further, ← back) or its foot (↓ lower, ↑ higher) a cell, if
-    /// those cells are free and it keeps two each way
+    /// the desk's pieces on a screen's board, as cells
+    static func pieceBlocks(on screen: NSScreen) -> [CellBlock] {
+        let b = PlusGrid.board(screen.frame)
+        return NSApp.windows.compactMap { $0 as? DeskWindow }
+            .filter { $0.isVisible && $0.alphaValue > 0.01 && $0.onBoard && ($0.home ?? $0.screen) == screen }
+            .map { w in
+                let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
+                return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
+            }
+    }
+
+    /// the other windows on a screen, with their cells
+    private static func others(on screen: NSScreen, except w: AXUIElement) -> [(window: AXUIElement, block: CellBlock)] {
+        let b = PlusGrid.board(screen.frame)
+        return windows(on: screen).filter { !CFEqual($0, w) }.compactMap { o in frame(of: o).map { (o, b.block(of: $0)) } }
+    }
+
+    /// A window's cells changed from `a` to `to`: any window it now runs into, on the side an edge went out,
+    /// gives way by as much (its edge there moved back, two cells each way kept); none over a piece, nor off
+    /// the board. What changes, the window itself first; none if it cannot be so.
+    static func push(_ w: AXUIElement, from a: CellBlock, to: CellBlock, on screen: NSScreen) -> [(AXUIElement, CellBlock)]? {
+        let span = PlusGrid.board(screen.frame).span(within: screen.visibleFrame)
+        guard to.across >= 2, to.down >= 2, to.col >= span.cols.lowerBound, to.col + to.across <= span.cols.upperBound,
+              to.row >= span.rows.lowerBound, to.row + to.down <= span.rows.upperBound else { return nil }
+        let pieces = pieceBlocks(on: screen)
+        guard !pieces.contains(where: { $0.overlaps(to) }) else { return nil }
+        let all = others(on: screen, except: w)
+        var changed: [(AXUIElement, CellBlock)] = [(w, to)]
+        for (o, ob) in all where ob.overlaps(to) {
+            var nb = ob
+            if ob.col >= a.col + a.across {                      // on the right: its left edge back
+                nb.col = to.col + to.across; nb.across = ob.col + ob.across - nb.col
+            } else if ob.col + ob.across <= a.col {              // on the left: its right edge back
+                nb.across = to.col - ob.col
+            } else if ob.row >= a.row + a.down {                 // below: its top down
+                nb.row = to.row + to.down; nb.down = ob.row + ob.down - nb.row
+            } else if ob.row + ob.down <= a.row {                // above: its foot up
+                nb.down = to.row - ob.row
+            } else { return nil }
+            guard nb.across >= 2, nb.down >= 2, !pieces.contains(where: { $0.overlaps(nb) }) else { return nil }
+            changed.append((o, nb))
+        }
+        // none of them over another
+        let blocks = changed.map(\.1) + all.filter { item in !changed.contains { CFEqual($0.0, item.window) } }.map(\.block)
+        for i in blocks.indices { for k in blocks.indices where k > i && blocks[i].overlaps(blocks[k]) { return nil } }
+        return changed
+    }
+
+    private static func glide(_ changes: [(AXUIElement, CellBlock)], on screen: NSScreen) {
+        let b = PlusGrid.board(screen.frame)
+        glide(changes.compactMap { w, to in frame(of: w).map { (w, $0, b.rect(of: to).integral) } })
+    }
+
+    /// ⌘fn arrows: a border of the window moves a cell that way. With a window against it on that side, its
+    /// edge there goes out and that one gives way; else, with one against it on the other side, its edge there
+    /// comes in and that one follows; else its right edge (→ further, ← back) or its foot (↓ lower, ↑ higher).
+    /// Nothing over a piece, two cells each way kept.
     static func resize(_ direction: Tiler.Direction) {
+        guard let w = focused(), let r = frame(of: w), let screen = screen(of: r) else { return }
+        let a = PlusGrid.board(screen.frame).block(of: r)
+        let near = others(on: screen, except: w).map(\.block)
+        let across = { (o: CellBlock) in o.row < a.row + a.down && a.row < o.row + o.down }
+        let upDown = { (o: CellBlock) in o.col < a.col + a.across && a.col < o.col + o.across }
+        let onLeft = near.contains { $0.col + $0.across == a.col && across($0) }
+        let onRight = near.contains { $0.col == a.col + a.across && across($0) }
+        let above = near.contains { $0.row + $0.down == a.row && upDown($0) }
+        let below = near.contains { $0.row == a.row + a.down && upDown($0) }
+        var to = a
+        var follow = false
+        switch direction {
+        case .right:
+            if onRight || !onLeft { to.across += 1 } else { to.col += 1; to.across -= 1; follow = true }
+        case .left:
+            if onLeft { to.col -= 1; to.across += 1 } else if onRight { to.across -= 1; follow = true } else { to.across -= 1 }
+        case .down:
+            if below || !above { to.down += 1 } else { to.row += 1; to.down -= 1; follow = true }
+        case .up:
+            if above { to.row -= 1; to.down += 1 } else if below { to.down -= 1; follow = true } else { to.down -= 1 }
+        }
+        guard var changes = push(w, from: a, to: to, on: screen) else { return }
+        // the edge come in: the neighbour against it that side follows it, a cell bigger
+        if follow {
+            for (o, ob) in others(on: screen, except: w) {
+                var nb = ob
+                switch direction {
+                case .right where ob.col + ob.across == a.col && across(ob): nb.across += 1
+                case .left where ob.col == a.col + a.across && across(ob): nb.col -= 1; nb.across += 1
+                case .down where ob.row + ob.down == a.row && upDown(ob): nb.down += 1
+                case .up where ob.row == a.row + a.down && upDown(ob): nb.row -= 1; nb.down += 1
+                default: continue
+                }
+                let rest = changes.map(\.1) + others(on: screen, except: w).filter { !CFEqual($0.window, o) }.map(\.block)
+                guard !pieceBlocks(on: screen).contains(where: { $0.overlaps(nb) }), !rest.contains(where: { $0.overlaps(nb) }) else { continue }
+                changes.append((o, nb))
+            }
+        }
+        PlusGrid.flash()
+        glide(changes, on: screen)
+    }
+
+    /// ⌃⌥⌘ arrows: the window a cell that way, its size kept, if those cells are free
+    static func move(_ direction: Tiler.Direction) {
         guard let w = focused(), let r = frame(of: w), let screen = screen(of: r) else { return }
         let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
         var to = b.block(of: r)
         switch direction {
-        case .right: to.across += 1
-        case .left: to.across -= 1
-        case .down: to.down += 1
-        case .up: to.down -= 1
+        case .left: to.col -= 1
+        case .right: to.col += 1
+        case .up: to.row -= 1
+        case .down: to.row += 1
         }
-        guard to.across >= 2, to.down >= 2, span.cols.contains(to.col + to.across), span.rows.contains(to.row + to.down),
-              !PlusGrid.taken(on: screen, exceptWindow: w).contains(where: { $0.overlaps(to) }) else { return }
+        guard to.col >= span.cols.lowerBound, to.col + to.across <= span.cols.upperBound,
+              to.row >= span.rows.lowerBound, to.row + to.down <= span.rows.upperBound,
+              !PlusGrid.taken(on: screen, exceptWindow: w).contains(where: { $0.overlaps(to) }) else { return NSSound.beep() }
         PlusGrid.flash()
         glide([(w, r, b.rect(of: to).integral)])
     }
@@ -860,6 +979,9 @@ enum WindowMagnet {
         RunLoop.main.add(t, forMode: .common)
         gliding = t
     }
+
+    /// its size changed, not only its place
+    private static func sized(_ a: NSRect, _ b: NSRect) -> Bool { abs(a.width - b.width) >= 2 || abs(a.height - b.height) >= 2 }
 
     private static func same(_ a: NSRect, _ b: NSRect) -> Bool {
         abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2 && abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2

@@ -92,6 +92,7 @@ Native Swift and AppKit. Runs on **macOS 13 Ventura or later**, on Apple silicon
 | ⌘. | tiling on / off |
 | ⌘1 … ⌘6 | an arrangement (with the plus grid: your own board layout) |
 | ⌘⌥1 … ⌘⌥9 | with the plus grid: keep the windows as a board layout |
+| ⌃⌥⌘ arrows | with the plus grid: the window a cell that way |
 | ⌃⌥Space | next arrangement |
 | ⌃⌥↩ | the window becomes the main one |
 | ⌃⌥- / ⌘0 | flush / almost full |
