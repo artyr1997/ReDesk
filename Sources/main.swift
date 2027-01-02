@@ -3865,6 +3865,8 @@ final class ChargeView: DeskView {
         super.init(frame: frame)
         update()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.update() }
+        // at once when the power changes (plugged in, unplugged)
+        NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.update() }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -6162,8 +6164,6 @@ final class Desk: NSObject, NSApplicationDelegate {
     static let showTime = true
     private let wallpapers = WallpaperView()
     private let day = DayView()
-    /// the battery's charge where the wave was
-    private let wave = ChargeView()
     private var windows: [DeskWindow] = []
     private let strip = AppStripView()
     /// placed by showStrip(), over the strip the hidden menu bar leaves at the top of the screen
@@ -6191,31 +6191,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = main
 
         windows = Self.pieces(wallpapers: wallpapers)
-        // the wave at the bottom, between TERM and NOTE; only to look at, clicks go through
-        let waveWindow = DeskWindow(view: wave) { l in
-            let width = l.area.width * 0.24
-            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
-        }
-        waveWindow.passive = true
-        waveWindow.gridKey = "wave"
-        waveWindow.gridCells = (2, 1)
-        waveWindow.hint = { Hint(name: "Battery", words: "The battery's charge. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
-        let wave = wave
-        waveWindow.hintRect = { wave.inkRect }
-        windows.append(waveWindow)
-        // the time at the top, where the wave is not (they trade, ⌃⌥↑ / ↓); only to look at
-        let timeView = TimeView(frame: .zero)
-        let timeWindow = DeskWindow(view: timeView) { l in
-            let width = l.area.width * 0.36
-            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
-        }
-        timeWindow.passive = true
-        timeWindow.gridKey = "time"
-        timeWindow.gridCells = (2, 1)
-        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.showDate.shortcut.text): the date (day, month, year), \(DeskKey.showTime.shortcut.text): the time again. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
-        timeWindow.hintRect = { timeView.inkRect }
-        // the time (Desk.showTime)
-        if Self.showTime { windows.append(timeWindow) }
+        windows += Self.widgets()
 
         layout()
         NotificationCenter.default.addObserver(
@@ -6258,7 +6234,6 @@ final class Desk: NSObject, NSApplicationDelegate {
         workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in LiveWallpaper.shared.pause() }
         workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in LiveWallpaper.shared.resume() }
         // the charge at once when the power changes (plugged in, unplugged)
-        NotificationCenter.default.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [wave] _ in wave.update() }
         if Tiler.shared.on { Tiler.shared.start() }
         NotificationCenter.default.addObserver(forName: .arrangementChanged, object: nil, queue: .main) { [weak self] _ in
             self?.showPieces()
@@ -6330,6 +6305,37 @@ final class Desk: NSObject, NSApplicationDelegate {
         allPieces.forEach { $0.contentView?.subviews.forEach { $0.needsDisplay = true }; $0.contentView?.needsDisplay = true }
         stripWindow.contentView?.needsDisplay = true
         AppMenuBar.shared.redraw()
+    }
+
+    /// The battery at the bottom and the time at the top, for one screen (every screen its own pair).
+    private static func widgets() -> [DeskWindow] {
+        var made: [DeskWindow] = []
+        let wave = ChargeView()
+        // the wave at the bottom, between TERM and NOTE; only to look at, clicks go through
+        let waveWindow = DeskWindow(view: wave) { l in
+            let width = l.area.width * 0.24
+            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.dayLine : l.waveLine) - 22, width: width, height: 44)
+        }
+        waveWindow.passive = true
+        waveWindow.gridKey = "wave"
+        waveWindow.gridCells = (2, 1)
+        waveWindow.hint = { Hint(name: "Battery", words: "The battery's charge. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the time.") }
+        waveWindow.hintRect = { wave.inkRect }
+        made.append(waveWindow)
+        // the time at the top, where the wave is not (they trade, ⌃⌥↑ / ↓); only to look at
+        let timeView = TimeView(frame: .zero)
+        let timeWindow = DeskWindow(view: timeView) { l in
+            let width = l.area.width * 0.36
+            return NSRect(x: l.area.midX - width / 2, y: (WidgetSwap.waveTop ? l.waveLine : l.dayLine) - 22, width: width, height: 44)
+        }
+        timeWindow.passive = true
+        timeWindow.gridKey = "time"
+        timeWindow.gridCells = (2, 1)
+        timeWindow.hint = { Hint(name: "Time", words: "The time now. \(DeskKey.showDate.shortcut.text): the date (day, month, year), \(DeskKey.showTime.shortcut.text): the time again. \(DeskKey.pieceUp.shortcut.text) \(DeskKey.pieceDown.shortcut.text): it trades places with the battery.") }
+        timeWindow.hintRect = { timeView.inkRect }
+        // the time (Desk.showTime)
+        if Self.showTime { made.append(timeWindow) }
+        return made
     }
 
     /// The desk's words and dashes for one screen: the four corner words, the wallpapers on the right edge,
@@ -6410,7 +6416,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         if ids != otherScreens {
             // other screens than before (the lid shut on a display, the cable out): their sets made anew
             others.flatMap { $0 }.forEach { $0.orderOut(nil) }
-            others = extra.map { _ in Self.pieces(wallpapers: WallpaperView(mirror: true)) }
+            others = extra.map { _ in Self.pieces(wallpapers: WallpaperView(mirror: true)) + Self.widgets() }
             otherScreens = ids
         }
         for (set, screen) in zip(others, extra) { set.forEach { $0.place(on: screen) } }
@@ -6503,7 +6509,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         let hidden = Tiler.shared.on && Tiler.shared.almostFull
         for window in allPieces {
             let alpha: CGFloat = hidden ? 0 : 1
-            window.ignoresMouseEvents = hidden || window.contentView === wave
+            window.ignoresMouseEvents = hidden || (window.passive && !window.onBoard)
             guard window.alphaValue != alpha else { continue }
             if animated {
                 NSAnimationContext.runAnimationGroup { $0.duration = 0.25; window.animator().alphaValue = alpha }
