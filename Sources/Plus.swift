@@ -318,11 +318,17 @@ enum PlusGrid {
         timer = t
     }
 
-    /// each piece of the desk as it stands now, where it is drawn (its hint's frame), on the screen
+    /// each piece of the desk as it stands now, on the screen: a piece on the board, its cells (its block's
+    /// lines, a piece being dragged where it will land); another, where it is drawn (its hint's frame)
     private static func pieces() -> [NSRect] {
         NSApp.windows.compactMap { $0 as? DeskWindow }
             .filter { $0.isVisible && $0.alphaValue > 0.01 }
             .compactMap { w in
+                if w.gridKey != nil, w.onBoard, let screen = NSScreen.screens.first {
+                    let b = board(screen.frame)
+                    let at = nearestBlock(w.frame, cells: w.gridCells, b)
+                    return b.rect(of: CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down))
+                }
                 let inside = w.hintRect?() ?? w.contentView?.bounds ?? .zero
                 guard inside.width > 1, inside.height > 1 else { return nil }
                 return inside.offsetBy(dx: w.frame.minX, dy: w.frame.minY).integral
@@ -345,7 +351,8 @@ enum PlusGrid {
         /// One board of pluses in square cells, as large as the screen makes them: as many whole cells across
         /// and down as fit it best (each between about 30 and 55 points), so the board runs through all four
         /// edges (what little is left over shared out at both sides alike) and is the same on every side.
-        /// None under a piece's letters or dashes.
+        /// None inside a piece's cells; along their edges each + cut to what lies outside them (⊥ at the top, ⊣ at
+        /// the left…), whole at their corners.
         override func draw(_ dirtyRect: NSRect) {
             let arm = PlusMarks.arm
             let b = PlusGrid.board(bounds)
@@ -356,11 +363,16 @@ enum PlusGrid {
             for i in 0...across {
                 for j in 0...down {
                     let x = x0 + CGFloat(i) * s, y = y0 + CGFloat(j) * s
-                    if !pieces.contains(where: { $0.insetBy(dx: -2, dy: 2).contains(NSPoint(x: x, y: y)) }) {
-                        // on the pixel grid, so the line is sharp (as the windows' marks)
-                        let px = x.rounded() + 0.25, py = y.rounded() - 0.25
-                        path.move(to: NSPoint(x: px - arm, y: py)); path.line(to: NSPoint(x: px + arm, y: py))
-                        path.move(to: NSPoint(x: px, y: py - arm)); path.line(to: NSPoint(x: px, y: py + arm))
+                    // each arm kept unless it runs into a piece
+                    let arms = [(-1, 0), (1, 0), (0, -1), (0, 1)].filter { d in
+                        let q = NSPoint(x: x + CGFloat(d.0) * 3, y: y + CGFloat(d.1) * 3)
+                        return !pieces.contains { $0.insetBy(dx: 1, dy: 1).contains(q) }
+                    }
+                    // on the pixel grid, so the line is sharp (as the windows' marks)
+                    let px = x.rounded() + 0.25, py = y.rounded() - 0.25
+                    for d in arms {
+                        path.move(to: NSPoint(x: px, y: py))
+                        path.line(to: NSPoint(x: px + CGFloat(d.0) * arm, y: py + CGFloat(d.1) * arm))
                     }
                 }
             }
