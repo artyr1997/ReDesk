@@ -326,7 +326,7 @@ enum PlusGrid {
         NSApp.windows.compactMap { $0 as? DeskWindow }
             .filter { $0.isVisible && $0.alphaValue > 0.01 }
             .compactMap { w in
-                if w.gridKey != nil, w.onBoard, let screen = NSScreen.screens.first {
+                if w.onBoard, let screen = w.home ?? w.screen {
                     let b = board(screen.frame)
                     let at = nearestBlock(w.frame, cells: w.gridCells, b)
                     return b.rect(of: CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down))
@@ -588,8 +588,8 @@ extension PlusGrid {
     static func taken(on screen: NSScreen, exceptPiece: String? = nil, exceptWindow: AXUIElement? = nil) -> [CellBlock] {
         let b = board(screen.frame)
         let pieces = NSApp.windows.compactMap { $0 as? DeskWindow }
-            .filter { $0.isVisible && $0.alphaValue > 0.01 && $0.gridKey != nil && $0.gridKey != exceptPiece && $0.onBoard }
-            .filter { screen.frame.intersects($0.frame) }
+            .filter { $0.isVisible && $0.alphaValue > 0.01 && $0.onBoard && ($0.home ?? $0.screen) == screen }
+            .filter { $0.boardKey(on: screen) != exceptPiece }
             .map { w -> CellBlock in
                 let at = nearestBlock(w.frame, cells: w.gridCells, b)
                 return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
@@ -660,7 +660,7 @@ enum WindowMagnet {
         for screen in NSScreen.screens {
             let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
             var placed = NSApp.windows.compactMap { $0 as? DeskWindow }
-                .filter { $0.isVisible && $0.gridKey != nil && $0.onBoard && screen.frame.intersects($0.frame) }
+                .filter { $0.isVisible && $0.onBoard && ($0.home ?? $0.screen) == screen }
                 .map { w -> CellBlock in
                     let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
                     return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)

@@ -4424,21 +4424,33 @@ final class DeskWindow: NSWindow {
     override var canBecomeKey: Bool { DeskWords.renaming }
     override var canBecomeMain: Bool { false }
 
-    /// whether it stands on the board now (the main screen's pieces, while it shows)
-    var onBoard: Bool { PlusGrid.on && gridKey != nil && (screen ?? NSScreen.screens.first) == NSScreen.screens.first }
+    /// the screen it was last put on (every screen has its own set of pieces, and its own board)
+    private(set) var home: NSScreen?
+
+    /// whether it stands on the board now (on any screen, while it shows)
+    var onBoard: Bool { PlusGrid.on && gridKey != nil }
+
+    /// its name on its screen's board: on the main screen as it is, on another with that screen's number
+    func boardKey(on screen: NSScreen) -> String? {
+        guard let key = gridKey else { return nil }
+        guard screen != NSScreen.screens.first else { return key }
+        let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        return key + "@\(id)"
+    }
 
     /// where it goes on a screen: the desk's place for it, or on the board where it was put there
     func target(on screen: NSScreen) -> NSRect {
         // by the whole screen, not what the menu bar leaves: on every screen the same, the side dashes in its
         // very middle (the menu bar pushed them down on the main one)
         let natural = frameOn(Layout(area: screen.frame)).integral
-        guard PlusGrid.on, let key = gridKey, screen == NSScreen.screens.first else { return natural }
+        guard PlusGrid.on, let key = boardKey(on: screen) else { return natural }
         return PlusGrid.place(key, natural: natural, cells: gridCells, on: screen)
     }
 
     func place(on screen: NSScreen, animated: Bool = false) {
         let r = target(on: screen)
-        ignoresMouseEvents = passive && !(PlusGrid.on && gridKey != nil && screen == NSScreen.screens.first)
+        home = screen
+        ignoresMouseEvents = passive && !onBoard
         if animated && isVisible && frame != r && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { c in
                 c.duration = 0.32
@@ -4472,7 +4484,9 @@ final class DeskWindow: NSWindow {
             }
             if dragging {
                 setFrameOrigin(NSPoint(x: p.origin.x + m.x - p.at.x, y: p.origin.y + m.y - p.at.y))
-                if let key = gridKey, let screen = NSScreen.screens.first { PlusGrid.preview(key, at: frame, cells: gridCells, on: screen) }
+                if let screen = home ?? self.screen, let key = boardKey(on: screen) {
+                    PlusGrid.preview(key, at: frame, cells: gridCells, on: screen)
+                }
             }
         case .leftMouseUp:
             guard let p = press else { return }
@@ -4480,7 +4494,7 @@ final class DeskWindow: NSWindow {
             if dragging {
                 dragging = false
                 NSCursor.pop()
-                if let key = gridKey, let screen = NSScreen.screens.first {
+                if let screen = home ?? self.screen, let key = boardKey(on: screen) {
                     PlusGrid.drop(key, at: frame, cells: gridCells, on: screen)
                     place(on: screen, animated: true)
                 }
@@ -6197,6 +6211,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: PlusGrid.changed, object: nil, queue: .main) { [weak self] _ in
             guard let self, let screen = NSScreen.screens.first else { return }
             self.windows.forEach { $0.place(on: screen, animated: true) }
+            for (set, other) in zip(self.others, NSScreen.screens.dropFirst()) { set.forEach { $0.place(on: other, animated: true) } }
             Tiler.shared.retile()
         }
         // the side columns moved (⌃⌥- / ⌃⌥=): the desk laid out again, the windows tiled again
