@@ -11,8 +11,8 @@ enum PlusMarks {
     static let arm: CGFloat = 7
     static let line: CGFloat = 1.5
 
-    /// with the plus grid only
-    static var on: Bool { PlusGrid.on }
+    /// none now (the plus grid's cells are enough): only its measures (arm, line) still used by the others
+    static var on: Bool { false }
 
     private static var layers: [NSWindow] = []
     private static var timer: Timer?
