@@ -1329,6 +1329,7 @@ enum DeskKey: String, CaseIterable {
     case focusLeft, focusRight, focusUp, focusDown, tradeLeft, tradeRight, tradeUp, tradeDown
     case resizeLeft, resizeRight, resizeUp, resizeDown
     case arrange1, arrange2, arrange3, arrange4, arrange5, arrange6, arrange7, arrange8, arrange9
+    case boardSave1, boardSave2, boardSave3, boardSave4, boardSave5, boardSave6, boardSave7, boardSave8, boardSave9
     case desktopUp, desktopDown, carryUp, carryDown, wallpaperBack, wallpaperNext
     case desktopMoveUp, desktopMoveDown, wallpaperMoveBack, wallpaperMoveNext, wallpaperNoise
     case openFile, openSurf, openTerm, openNote
@@ -1367,6 +1368,7 @@ enum DeskKey: String, CaseIterable {
         case .tradeLeft, .tradeRight, .tradeUp, .tradeDown: "trade places with it"
         case .resizeLeft, .resizeRight, .resizeUp, .resizeDown: "resize the window"
         case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9: "a layout (its number)"
+        case .boardSave1, .boardSave2, .boardSave3, .boardSave4, .boardSave5, .boardSave6, .boardSave7, .boardSave8, .boardSave9: "plus grid: the windows kept as a layout (its number)"
         case .desktopUp: "the desktop above"
         case .desktopDown: "the desktop below"
         case .carryUp, .carryDown: "take the window there"
@@ -1457,6 +1459,15 @@ enum DeskKey: String, CaseIterable {
         case .arrange7: return Shortcut(key: kVK_ANSI_7, flags: cmd)
         case .arrange8: return Shortcut(key: kVK_ANSI_8, flags: cmd)
         case .arrange9: return Shortcut(key: kVK_ANSI_9, flags: cmd)
+        case .boardSave1: return Shortcut(key: kVK_ANSI_1, flags: [.maskCommand, .maskAlternate])
+        case .boardSave2: return Shortcut(key: kVK_ANSI_2, flags: [.maskCommand, .maskAlternate])
+        case .boardSave3: return Shortcut(key: kVK_ANSI_3, flags: [.maskCommand, .maskAlternate])
+        case .boardSave4: return Shortcut(key: kVK_ANSI_4, flags: [.maskCommand, .maskAlternate])
+        case .boardSave5: return Shortcut(key: kVK_ANSI_5, flags: [.maskCommand, .maskAlternate])
+        case .boardSave6: return Shortcut(key: kVK_ANSI_6, flags: [.maskCommand, .maskAlternate])
+        case .boardSave7: return Shortcut(key: kVK_ANSI_7, flags: [.maskCommand, .maskAlternate])
+        case .boardSave8: return Shortcut(key: kVK_ANSI_8, flags: [.maskCommand, .maskAlternate])
+        case .boardSave9: return Shortcut(key: kVK_ANSI_9, flags: [.maskCommand, .maskAlternate])
         case .desktopUp: return Shortcut(key: kVK_UpArrow, flags: .maskAlternate)
         case .desktopDown: return Shortcut(key: kVK_DownArrow, flags: .maskAlternate)
         case .carryUp: return Shortcut(key: kVK_UpArrow, flags: [.maskCommand, .maskControl])
@@ -1563,7 +1574,11 @@ enum DeskKey: String, CaseIterable {
         case .arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9:
             // in the order of the arrangements' list, tiling on
             let all: [DeskKey] = [.arrange1, .arrange2, .arrange3, .arrange4, .arrange5, .arrange6, .arrange7, .arrange8, .arrange9]
-            if let n = all.firstIndex(of: self), n < Arrangement.allCases.count { Tiler.shared.choose(Arrangement.allCases[n]) }
+            if PlusGrid.on, let n = all.firstIndex(of: self) { BoardLayouts.recall(n + 1) }
+            else if let n = all.firstIndex(of: self), n < Arrangement.allCases.count { Tiler.shared.choose(Arrangement.allCases[n]) }
+        case .boardSave1, .boardSave2, .boardSave3, .boardSave4, .boardSave5, .boardSave6, .boardSave7, .boardSave8, .boardSave9:
+            let all: [DeskKey] = [.boardSave1, .boardSave2, .boardSave3, .boardSave4, .boardSave5, .boardSave6, .boardSave7, .boardSave8, .boardSave9]
+            if let n = all.firstIndex(of: self) { BoardLayouts.save(n + 1) }
         case .desktopUp: Desktops.shared.step(-1)
         case .desktopDown: Desktops.shared.step(1)
         case .carryUp: Desktops.shared.take(-1)
@@ -5753,7 +5768,8 @@ final class KeysPopup: Popup {
                          ("@arrange1 @arrange2 @arrange3 @arrange4 @arrange5 @arrange6 @arrange7 @arrange8 @arrange9", "a layout"),
                          ("@nextArrangement", "next layout"), ("@promote", "main window"), ("@pin", "pin"),
                          ("@otherScreen", "other screen"), ("@focusDesk", "window / desk"), ("@tiling", "tiling"),
-                         ("@flush", "flush"), ("@almostFull", "almost full"), ("@plusGrid", "plus grid")]),
+                         ("@flush", "flush"), ("@almostFull", "almost full"), ("@plusGrid", "plus grid"),
+                         ("@boardSave1 … @boardSave9", "plus grid: keep a layout")]),
             ("Edges", [("@sidesIn @sidesOut @wordsIn @wordsOut", "nearer / further"), ("fn A ← → ↑ ↓", "every app")]),
             ("Desktops", [("@desktopUp / @desktopDown", "above / below"), ("@desktopMoveUp / @desktopMoveDown", "move"),
                           ("@carryUp / @carryDown", "take the window")]),

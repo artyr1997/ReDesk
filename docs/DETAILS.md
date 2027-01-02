@@ -45,7 +45,8 @@ Around them:
 | ⌃⌥- | on the desk, in the Re apps | Flush on / off |
 | ⌘0 | on the desk, in the Re apps | Almost Full on / off |
 | ⌘. | on the desk, in the Re apps | tiling on / off |
-| ⌘1…⌘6 | on the desk, in the Re apps | an arrangement, tiling on |
+| ⌘1…⌘6 | on the desk, in the Re apps | an arrangement, tiling on (with the plus grid: the board layout kept under that number) |
+| ⌘⌥1…⌘⌥9 | on the desk, in the Re apps, with the plus grid | the windows and pieces as they stand kept as a board layout under that number |
 | ⌃⌥Space | anywhere | next arrangement |
 | ⌃⌥↩ | anywhere | the focused window becomes the main one |
 | ⌃⌥P | anywhere, while tiling | pin the focused window to its place / let it go |

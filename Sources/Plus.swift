@@ -251,10 +251,13 @@ enum PlusGrid {
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set {
+            // put away: the windows as they stood on it kept, for this desktop, to stand so again next time
+            if !newValue && on { BoardLayouts.keepDesk() }
             UserDefaults.standard.set(newValue, forKey: key)
             // the windows no longer tiled on the board, but put on it by hand; tiled again after, if they were
             if newValue {
                 UserDefaults.standard.set(Tiler.shared.on, forKey: "tilingBeforeBoard")
+                BoardLayouts.restoreDesk = true
                 if Tiler.shared.on { Tiler.shared.on = false }
             } else if UserDefaults.standard.bool(forKey: "tilingBeforeBoard") {
                 Tiler.shared.on = true
@@ -656,6 +659,15 @@ enum WindowMagnet {
         overlay.hide()
         guard PlusGrid.on, AXIsProcessTrusted() else { return }
         // on it at once: each window to its nearest free cells, on each screen
+        // shown again: the windows as they stood on it last on this desktop
+        if BoardLayouts.restoreDesk {
+            BoardLayouts.restoreDesk = false
+            if let kept = BoardLayouts.deskKept() {
+                // once the desk's pieces have gone to their cells
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if PlusGrid.on { BoardLayouts.put(kept, pieces: false) } }
+                return startWatching()
+            }
+        }
         var moves: [(AXUIElement, NSRect, NSRect)] = []
         for screen in NSScreen.screens {
             let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
@@ -677,6 +689,10 @@ enum WindowMagnet {
             }
         }
         glide(moves)
+        startWatching()
+    }
+
+    private static func startWatching() {
         let t = Timer(timeInterval: 0.05, repeats: true) { _ in tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -799,7 +815,7 @@ enum WindowMagnet {
     private static var gliding: Timer?
 
     /// the windows to their places, quick at first and settling softly
-    private static func glide(_ moves: [(AXUIElement, NSRect, NSRect)]) {
+    static func glide(_ moves: [(AXUIElement, NSRect, NSRect)]) {
         gliding?.invalidate()
         guard !moves.isEmpty else { return }
         let finish = { for (w, _, to) in moves { setFrame(of: w, to: to, exact: true) } }
@@ -821,5 +837,130 @@ enum WindowMagnet {
 
     private static func same(_ a: NSRect, _ b: NSRect) -> Bool {
         abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2 && abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2
+    }
+}
+
+/// Layouts on the plus board: the windows where they stand on it (and the desk's pieces), kept. Each desktop
+/// keeps its own by itself as the board is put away, and stands so again when it is shown; ⌘⌥1…9 keep the
+/// board as it is under that number, ⌘1…9 (on the board, in place of the tiling's layouts) put it back.
+/// A window is known by its app and its title (the first of that app's not yet placed, with no such title);
+/// the windows none names go to the nearest free cells.
+enum BoardLayouts {
+    /// the board shown anew: this desktop's kept layout wanted
+    static var restoreDesk = false
+
+    private typealias Kept = [String: Any]
+
+    private static func number(of screen: NSScreen) -> Int {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+    }
+
+    private static func string(_ w: AXUIElement, _ attribute: String) -> String {
+        var v: CFTypeRef?
+        AXUIElementCopyAttributeValue(w, attribute as CFString, &v)
+        return v as? String ?? ""
+    }
+
+    private static func bundle(of w: AXUIElement) -> String {
+        var pid: pid_t = 0
+        AXUIElementGetPid(w, &pid)
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    }
+
+    /// the board as it stands now
+    private static func now() -> Kept {
+        let windows: [[String: Any]] = WindowMagnet.windows().compactMap { w in
+            guard let r = frame(of: w), let screen = WindowMagnet.screen(of: r) else { return nil }
+            let b = PlusGrid.board(screen.frame).block(of: r)
+            return ["app": bundle(of: w), "title": string(w, kAXTitleAttribute), "screen": number(of: screen),
+                    "cells": [b.col, b.row, b.across, b.down]]
+        }
+        return ["windows": windows, "pieces": UserDefaults.standard.dictionary(forKey: "plusGridPlaces") ?? [:]]
+    }
+
+    /// the windows (and the pieces, if asked) where the layout has them; the others on free cells near them
+    static func put(_ kept: [String: Any], pieces: Bool) {
+        if pieces, let places = kept["pieces"] as? [String: [Int]] {
+            UserDefaults.standard.set(places, forKey: "plusGridPlaces")
+            NotificationCenter.default.post(name: PlusGrid.changed, object: nil)
+        }
+        var left = WindowMagnet.windows().compactMap { w in frame(of: w).map { (w: w, frame: $0, app: bundle(of: w), title: string(w, kAXTitleAttribute)) } }
+        var placed: [NSScreen: [CellBlock]] = [:]
+        let pieceBlocks = { (screen: NSScreen) -> [CellBlock] in
+            let b = PlusGrid.board(screen.frame)
+            return NSApp.windows.compactMap { $0 as? DeskWindow }
+                .filter { $0.isVisible && $0.onBoard && ($0.home ?? $0.screen) == screen }
+                .map { w in
+                    let at = PlusGrid.nearestBlock(w.frame, cells: w.gridCells, b)
+                    return CellBlock(col: at.0, row: at.1, across: w.gridCells.across, down: w.gridCells.down)
+                }
+        }
+        for screen in NSScreen.screens { placed[screen] = pieceBlocks(screen) }
+        var moves: [(AXUIElement, NSRect, NSRect)] = []
+        for entry in kept["windows"] as? [[String: Any]] ?? [] {
+            guard let app = entry["app"] as? String, let c = entry["cells"] as? [Int], c.count == 4 else { continue }
+            let title = entry["title"] as? String ?? ""
+            guard let i = left.firstIndex(where: { $0.app == app && $0.title == title }) ?? left.firstIndex(where: { $0.app == app }) else { continue }
+            let win = left.remove(at: i)
+            let screen = NSScreen.screens.first { number(of: $0) == entry["screen"] as? Int } ?? NSScreen.screens.first!
+            let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+            let want = CellBlock(col: c[0], row: c[1], across: min(c[2], span.cols.count - 1), down: min(c[3], span.rows.count - 1))
+            let to = PlusGrid.free(want, among: placed[screen] ?? [], cols: span.cols, rows: span.rows) ?? want
+            placed[screen, default: []].append(to)
+            moves.append((win.w, win.frame, b.rect(of: to).integral))
+        }
+        for win in left {
+            guard let screen = WindowMagnet.screen(of: win.frame) else { continue }
+            let b = PlusGrid.board(screen.frame), span = b.span(within: screen.visibleFrame)
+            var want = b.block(of: win.frame)
+            want.across = min(want.across, span.cols.count - 1)
+            want.down = min(want.down, span.rows.count - 1)
+            let to = PlusGrid.free(want, among: placed[screen] ?? [], cols: span.cols, rows: span.rows) ?? want
+            placed[screen, default: []].append(to)
+            moves.append((win.w, win.frame, b.rect(of: to).integral))
+        }
+        WindowMagnet.glide(moves.filter { $0.1 != $0.2 })
+    }
+
+    // ── each desktop's own, kept as the board is put away ──
+
+    private static var desks: [String: Any] {
+        get { UserDefaults.standard.dictionary(forKey: "boardDesks") ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "boardDesks") }
+    }
+
+    static func keepDesk() {
+        guard AXIsProcessTrusted() else { return }
+        desks[String(Desktops.shared.current)] = now()
+    }
+
+    static func deskKept() -> [String: Any]? { desks[String(Desktops.shared.current)] as? [String: Any] }
+
+    // ── by number ──
+
+    private static var slots: [String: Any] {
+        get { UserDefaults.standard.dictionary(forKey: "boardLayouts") ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "boardLayouts") }
+    }
+
+    /// ⌘⌥ and a number: the board as it is kept under it (the windows' cells lit a moment, to say so)
+    static func save(_ n: Int) {
+        guard PlusGrid.on, AXIsProcessTrusted() else { return NSSound.beep() }
+        slots[String(n)] = now()
+        let lit = WindowMagnet.windows().compactMap { frame(of: $0) }.map { r -> CellOverlay in
+            let o = CellOverlay(level: .floating)
+            o.show(r)
+            return o
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            lit.forEach { $0.hide() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { _ = lit }
+        }
+    }
+
+    /// ⌘ and a number, on the board: the layout kept under it, or a beep
+    static func recall(_ n: Int) {
+        guard let kept = slots[String(n)] as? [String: Any] else { return NSSound.beep() }
+        put(kept, pieces: true)
     }
 }
